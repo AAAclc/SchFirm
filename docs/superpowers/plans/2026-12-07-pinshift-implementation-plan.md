@@ -2,27 +2,29 @@
 
 - **关联规格书**：[2026-12-07-pinshift-design.md](../specs/2026-12-07-pinshift-design.md)
 - **赛事周期**：2026-12-07 — 2027-02-12（共约 9.5 周，`#嘉立创EDA AI生态热身赛` AI Agent 赛道）
-- **本机已探测环境基线**：
+- **本机已探测与已锁定环境基线**：
   - 操作系统：Windows（PowerShell 5.1）
-  - 嘉立创EDA 专业版：`D:/嘉立创EDA/lceda-pro/lceda-pro.exe`（精确版本 `4.1.117.3627a1cf`，内置 `open` / `session close --destroy` / `invoke` / `doc` / `format validate` / `--mcp`）
+  - 嘉立创EDA 专业版：`D:/嘉立创EDA/lceda-pro/lceda-pro.exe`（精确版本 `4.1.117.3627a1cf`，当前运行于 `HALF_OFFLINE` 模式，内置 `open` / `session close --destroy` / `invoke` / `doc` / `format validate` / `PCB_Drc.checkDetailed`）
   - Python 环境：`Python 3.13.12`
-  - 待补工具链：`riscv-none-elf-gcc`（用于沁恒 `CH32V307RCT6` 最小 SPL 工程编译验证，本机目前仅有 `arm-none-eabi-gcc 13.3.1`）
+  - SPICE 仿真引擎：本机已检出 `C:/Users/chen1/.codex/mcp/ltspice/Spice64/bin/ngspice.exe`（评测环境未安装时自动启用内置一阶 RC 解析降级）
+  - 目标固件编译工具链：沁恒 **MounRiver Studio** 内置 RISC-V GCC 工具链 + 官方 `CH32V30x` EVT 标准外设库
+  - 已锁定多模型实测三厂商：**Google Gemini**、**DeepSeek**、**OpenAI**
 
 ---
 
-## 1. 总体里程碑与赛程时间表（M0 ~ M6）
+## 1. 总体里程碑与赛程时间表（撞春节倒排，1 月底前核心全面收口）
 
-采用**「高风险前置验证 → 数据与几何底座 → 求解与回写闭环 → 案例精修与多厂商评测」**的推进节奏，留足最后 10 天做多模型厂商实测与视频打磨：
+鉴于 2027 年 2 月 6 日为除夕（2 月 12 日初六截稿，1 月下旬打板与物流陆续停运），所有核心功能、双仿真与三案例冻结**必须在 1 月 28 日前全面收口**，2 月初仅做多模型实测、视频剪辑与缓冲提报：
 
-| 里程碑 | 建议周期 | 核心目标 | 准出判据（Exit Gate） |
+| 里程碑 | 锁定周期 | 核心目标 | 准出判据（Exit Gate） |
 | :--- | :--- | :--- | :--- |
-| **M0：立项申报与编辑器换芯摸底（Spike）** | 第 1 周（12.07 – 12.13） | 提交官网立项审核；摸清 `lceda-pro 4.1.117` 换芯、`importChanges`、保存落盘与 `--destroy` 关窗重开回读全链路 | 旧板 `C8734` 焊盘 `42/43` 上的 `I²C` 网络经换芯同步与重开回读后，真实出现在新板 `C2988083` 的 `58/59` 或 `61/62` 焊盘上 |
-| **M1：芯片规则库 `chip_kb` 与固件编译靶场** | 第 2 周（12.14 – 12.20） | 完成 `C8734` 与 `C2988083` 完整规则录入与双源核对；搭建最小 WCH SPL 编译工程；实现未核实规则门禁 | `STM32` `PB6+PB9` 非法混搭单测拦截通过；`CH32` 默认不触碰 `SW_CFG`；首版支持外设模式生成的 `pinmap.h` 全部编译零警告通过 |
-| **M2：V3 工程解析与 `inspect` 双前置门禁** | 第 3~4 周（12.21 – 01.03） | 实现 `.eprj3` 目录 V3 日志归并解析；落地受影响网络全网无铜检查与 `C2988083`（约 `12×12 mm`）物理落位干涉预检 | 远端局部走线样板与紧凑碰撞样板均被 `inspect` 精准拦截并报出图元/器件 ID |
-| **M3：证据分级消歧与欧氏 MST 求解器 `plan`** | 第 5~6 周（01.04 – 01.17） | 实现网络角色证据链与歧义拦截；实现 PinShift 欧氏 MST 飞线几何计算、精确穷举/`2-opt` 求解及 `layout_blind_baseline` 同板对照 | 相同输入多次运行评分 100% 一致；双上拉未决歧义样板与锁定引脚无解样板在 `plan` 阶段准确阻断 |
-| **M4：单写者回写、重开对账与报告导出** | 第 7 周（01.18 – 01.25） | 跑通 `apply`（完整目录副本换芯 + `format validate` + `importChanges` + 落位保存关窗）与 `verify`（新会话重开逐焊盘对账 + HTML 报告） | 独立手册真值表、电源地完整性、共用上拉电阻连通性及意外 DRC 零违规四项核验全绿 |
-| **M5：三大基准案例冻结与 `SKILL.md` 封装** | 第 8 周（01.26 – 02.02） | 制作并冻结案例 1/2/3 标准样板工程；编写跨平台 `SKILL.md` 与一键评测脚本 | 案例 2 仅移动连接器即可稳定触发外设重映射组与同侧焊盘顺序翻转，飞线交叉数优劣互换 |
-| **M6：多厂商模型实测矩阵、视频与终稿交付** | 第 9~9.5 周（02.03 – 02.12） | 在 ≥3 家独立模型厂商上实测同一版本三案例并生成 `COMPATIBILITY.md`；录制演示视频；完成开源仓库合规自检与提交 | 满足连续真实 Commit、中文 README、目标验收表、3 个可运行案例、标签 `#嘉立创EDA AI生态热身赛` 全部硬指标 |
+| **M0：立项申报与编辑器换芯 AB 摸底** | 12.07 – 12.13 | 提交官网立项审核；改造现有最小系统板为待布线基准样板；完成 `lceda-pro 4.1.117` 换芯 AB 对比实验 | 旧板 `C8734` 焊盘 `42/43` 上的 `I²C` 网络经换芯同步与 `--destroy` 关窗重开回读后，真实出现在新板 `C2988083` 的 `58/59` 或 `61/62` 上 |
+| **M1：芯片规则库 `chip_kb`、基础库表与 MRS 靶场** | 12.14 – 12.20 | 完成 `C8734`/`C2988083` 规则与嘉立创 SMT 基础库阻容快照入库；接通 MounRiver Studio 最小编译靶场 | `STM32` `PB6+PB9` 非法混搭单测拦截通过；`CH32` 保护 SDI 调试口；首版支持外设模式生成的 `pinmap.h` 经 MRS 工具链零警告编译通过 |
+| **M2：V3 工程解析与 `inspect` 双前置门禁** | 12.21 – 01.02 | 实现 `.eprj3` 目录 V3 日志归并解析；落地受影响网络全网无铜检查与 `C2988083`（约 `12×12 mm`）物理落位干涉预检 | 远端局部走线样板与紧凑碰撞样板均被 `inspect` 精准拦截并报出图元/器件 ID（期末周保持连续小步 Commit） |
+| **M3：证据分级消歧与欧氏 MST 求解器 `plan`** | 01.03 – 01.14 | 实现网络角色证据链与歧义拦截；实现 PinShift 欧氏 MST 飞线几何计算、精确穷举/`2-opt` 求解及 `layout_blind_baseline` 同板对照 | 相同输入多次运行评分 100% 一致；双上拉未决歧义样板与锁定引脚无解样板在 `plan` 阶段准确阻断 |
+| **M4：单写者回写、重开对账与双仿真验证** | 01.15 – 01.23 | 跑通 `apply` 与 `verify`（焊盘对账 + **寄存器态×PCB网表软硬联仿** + **`ngspice` 外围子电路瞬态仿真与解析降级** + HTML 报告）；*可选趁春节停运前免费打样一张案例 1 板子做视频彩蛋* | 独立手册真值表、电源地/共用阻容连通、意外 DRC 零违规、未开 `AFIO` 时钟或配错开漏模式联仿拦截、SPICE 波形渲染全部通过 |
+| **M5：三大基准案例冻结与 `SKILL.md` 封装** | 01.24 – 01.28 | **【核心代码封板线】** 冻结案例 1/2/3 标准样板工程；完成跨平台 `SKILL.md` 与一键复现回归套件 | 案例 2 仅移动连接器即可稳定触发外设重映射组与同侧焊盘顺序翻转，飞线交叉数优劣互换 |
+| **M6：三厂商实测矩阵、视频录制与提前交付** | 01.29 – 02.08 | 在 **Gemini / DeepSeek / OpenAI** 三厂商实测同一 Tag 三案例并生成 `COMPATIBILITY.md`；录制演示视频（含案例 2 高光与可选真板点亮彩蛋）并提交（留 4 天春节缓冲） | 满足连续真实 Commit、中文 README、目标验收表、3 个可运行案例、标签 `#嘉立创EDA AI生态热身赛` 全部硬指标 |
 
 ---
 
@@ -45,7 +47,8 @@ pinshift/
 │   └── chip_kb/
 │       ├── schema.json                 # 芯片规则 JSON Schema
 │       ├── STM32F103C8T6_C8734.json    # 源芯片已核验规则（含手册版本/页码/表号与 SWJ_CFG 源端规则）
-│       └── CH32V307RCT6_C2988083.json  # 目标芯片已核验规则（三元复用模型、SDI 保护、64 焊盘偏移）
+│       ├── CH32V307RCT6_C2988083.json  # 目标芯片已核验规则（三元复用模型、SDI 保护、64 焊盘偏移、IO电气参数）
+│       └── jlc_smt_basic_passives.json # 嘉立创 SMT 基础库常用阻容离线快照（免外部密钥绑定 C 编号）
 ├── src/
 │   └── pinshift/
 │       ├── cli.py                      # `inspect` / `plan` / `apply` / `verify` 四阶段 CLI 入口
@@ -69,11 +72,14 @@ pinshift/
 │       │   └── optimizer.py            # 整组原子复用精确穷举器 (`exact_enumeration`) 与保底 `2-opt` 搜索器
 │       ├── bridge/
 │       │   ├── lceda_cli.py            # Windows 管道安全的 `lceda-pro` 调用封装（强制 `--destroy` 会话清理）
-│       │   ├── applier.py              # 完整目录副本单写者换芯、`format validate`、`importChanges` 与保存
-│       │   └── verifier.py             # 新会话重开回读网表/焊盘网络/DRC 与独立手册真值对账引擎
+│       │   ├── applier.py              # 完整目录副本单写者换芯、SMT基础库阻容匹配、`importChanges` 与保存
+│       │   └── verifier.py             # 新会话重开回读网表/焊盘网络/`PCB_Drc.checkDetailed` 与独立真值对账
+│       ├── sim/
+│       │   ├── reg_netlist_cosim.py    # 必跑：调用 C 虚拟寄存器靶场执行 `pinmap.h` 并联立回读 PCB 焊盘网表导通核验
+│       │   └── spice_subckt.py         # 增强：提取 I²C上拉/NRST复位RC/ADC分压调 `ngspice -b` 仿真（带一阶RC解析降级）
 │       └── exporter/
 │           ├── pinmap_header.py        # `pinmap.h` 生成器（含 `AFIO_PCFR1`/`PCFR2` 与 WCH SPL 配置）
-│           └── html_report.py          # 单页交互式 HTML 对账单与基线 vs PinShift 飞线 SVG 对比渲染器
+│           └── html_report.py          # 单页 HTML 对账单（飞线对比 SVG + 双仿真波形/寄存器断言 + 基础库 BOM 表）
 ├── fixtures/
 │   ├── golden_truth/                   # 直接录入自 ST / WCH 官方手册的独立焊盘预期真值表
 │   ├── cases/                          # 三大基准测试工程目录（case1_swap / case2_move_conn / case3_conflict）
@@ -148,16 +154,20 @@ pinshift/
 
 ---
 
-### M4：单写者工程回写、重开对账与导出 `apply` + `verify`（第 7 周）
+### M4：单写者工程回写、重开对账、双仿真与导出 `apply` + `verify`（01.15 – 01.23）
 
-1. **Task 4.1：分阶段单写者回写引擎（`applier.py`）**
-   - 复制完整源工程目录至目标路径 → 按 M0 选定最优路径完成换芯、64 脚去耦电容增补与 `BOOT0`（焊盘 60）连接 → 调用 `lceda-pro format validate` 预检磁盘文件 → 打开写入会话执行 `PCB_Document.importChanges` 与封装定位 → 显式保存并核验磁盘更新 → `session close --destroy` 销毁会话。
+1. **Task 4.1：分阶段单写者回写引擎与 SMT 基础库绑定（`applier.py`）**
+   - 复制完整源工程目录至目标路径 → 按 M0 选定最优路径完成换芯、64 脚去耦电容增补（绑定嘉立创 SMT 基础库 `C` 编号）与 `BOOT0`（焊盘 60）连接 → 调用 `lceda-pro format validate` 预检磁盘文件 → 打开写入会话执行 `PCB_Document.importChanges` 与封装定位 → 显式保存并核验磁盘更新 → `session close --destroy` 销毁会话。
 2. **Task 4.2：重开回读逐焊盘对账器（`verifier.py`）**
-   - 全新会话打开目标工程目录，读回网表、`PAD_NET` 及 `SCH_Drc.check` / `PCB_Drc.check`。
+   - 全新会话打开目标工程目录，读回网表、`PAD_NET` 及 `SCH_Drc.check` / `PCB_Drc.checkDetailed`。
    - 逐项执行：① 独立手册真值表断言与 `plan.json` 焊盘对账；② 全部电源/地焊盘连接核对；③ 共用上拉/串联阻容两端网络连通核对；④ 将预期待布飞线与零容忍意外断路/短路/间距违规严格分离判定。
-3. **Task 4.3：`pinmap.h` 与单文件 HTML 可视化报告（`exporter/`）**
-   - 导出 `pinmap.h` 并自动触发 `fixtures/firmware_wch_spl/` 编译校验。
-   - 导出自包含 HTML 对账单：并排渲染 `layout_blind_baseline` 与 `PinShift` 优选方案的焊盘飞线 SVG 示意图、交叉数/总长改善幅度、最小系统变更明细与对账通过凭证。
+3. **Task 4.3：双仿真验证引擎（`sim/`）**
+   - **软硬联合数字仿真（`reg_netlist_cosim.py`）**：编译并运行链接了 `pinmap.h` 初始化代码的虚拟 `RCC/AFIO/GPIO` C 靶场（验证未使能 `AFIO` 时钟时写 `PCFR1/2` 无效、校验 `I²C` 开漏模式与 SDI 调试口开启），将解码出的 64 焊盘状态与回读 PCB 网表做端到端信号导通断言。
+   - **关键无源外围 SPICE 仿真（`spice_subckt.py`）**：自动从 `.eprj3` 提取 `I²C` 上拉网络（校验 $t_r \le 300\text{ ns}$ @ 400kHz）、`NRST` 复位 RC 与 ADC 分压子电路，检测到本机 `ngspice` 时生成瞬态波形数据，未安装 `ngspice` 时自动切换一阶 RC 解析公式降级核验（绝不阻塞评委复现）。
+4. **Task 4.4：`pinmap.h`、HTML 全景报告与可选打样彩蛋（`exporter/`）**
+   - 导出 `pinmap.h` 并自动触发 MounRiver Studio 工具链编译校验。
+   - 导出自包含 HTML 对账单：并排渲染 `layout_blind_baseline` vs `PinShift` 飞线对比 SVG、寄存器联仿结果、`ngspice` 瞬态波形 SVG 及嘉立创 SMT 基础库增补 BOM 表。
+   - *（可选路演加分项）*：赶在 1 月下旬快递停运前，将案例 1 产出的工程打样 1 块，焊上 `CH32V307RCT6` 跑通 `pinmap.h` 最小串口/`I²C` 测试，供 M6 视频结尾 20 秒实物展示。
 
 ---
 
@@ -186,11 +196,16 @@ pinshift/
 
 ---
 
-## 5. 下一步待与你探讨确认的实施细节
+## 5. 已锁定工程决策与本周（M0）立即开工清单
 
-在正式动手写代码前，我们可以重点敲定以下 **4 个具体实施决策**：
+### 5.1 已敲定的 5 项核心实施决策
+1. **基准板路线**：基于现有 `STM32F103C8T6`（`C8734`）最小系统板裁剪改造——清除通用长排针与已有铜皮走线（做成真 `placed_unrouted`），主控周边留出 `≥ 15 × 15 mm` 换芯净空，挂载 `J_I2C`（带 `4.7kΩ` 上拉）、`J_SPI`（含软件 `CS/DC` GPIO）与 `J_UART` 三个功能座，导出为 `.eprj3` 文件夹格式。
+2. **换芯写入路径选型**：在 M0 做最小 AB 对比实验（离线编辑 `.esch2` 过 `format validate` vs 单会话 `invoke` API 换芯），以重开回读连接保持率实测择优。
+3. **固件编译验收环境**：采用沁恒 **MounRiver Studio** 内置 RISC-V GCC 工具链编译最小 WCH `CH32V30x` SPL 验收工程。
+4. **双仿真验证体系**：必跑「C 初始化寄存器态 × 回读 PCB 焊盘网表」软硬联合仿真（零外部依赖）+ 增强「`ngspice` 外围关键无源子电路瞬态波形仿真（带免装解析降级）」。
+5. **多模型厂商兼容矩阵**：锁定 **Google Gemini**、**DeepSeek**、**OpenAI** 三家独立模型厂商在同一 Git Tag 三案例上实测留档。
 
-1. **M0 立项提交与仓库初始化节奏**：你是否打算这两天先用规格书附录文案去官网提交立项审核，同时我们先把本地 `.gitattributes`、`pyproject.toml` 和公开远程仓库建起来？
-2. **样板工程的设计复杂度**：案例 1/2 共用的那块 `STM32F103C8T6` 待布线基准板，你倾向于设计成一块贴近真实应用的**紧凑型工业/飞控传感器小板**（如 `OLED(I2C1) + SPI Flash/TFT(SPI1) + 调试串口(USART1) + 2~4 路控制/中断 GPIO`，预留 `12×12 mm` 换芯空间），还是你有现成想脱敏复用的真实板子？
-3. **M0 换芯写路径优先级**：在 M0 摸底实验里，你更倾向优先打通**「通过 `lceda-pro invoke` 调编辑器 API 改原理图 + `importChanges`」**，还是**「Python 离线编辑 `.esch2` 过 `format validate` 后再调 `importChanges`」**？（或者按计划用 1 小时做个最小 AB 对比实验，谁稳选谁？）
-4. **本地编译工具链**：本机已有 `arm-none-eabi-gcc`，针对目标芯片 `CH32V307RCT6` 编译验收，你是习惯本机安装沁恒 **MounRiver Studio** 自带工具链，还是直接拉取免安装的绿色版 `xpack-riscv-none-elf-gcc` 放进开发环境？
+### 5.2 本周（12.07 – 12.13）立即执行三步走
+1. **提交官网立项审核 & 绑定 GitHub 公开远程仓库**：使用规格书第 5 节最新文案提交报名立项，推上首个设计 Commit，确保从 Day 1 起保留连续开源记录。
+2. **初始化仓库防坑底座与 CLI 探针**：写入 `.gitattributes`（锁死 `LF`）、`pyproject.toml`，并将工作区测试目录追加进 `lceda-pro config set` 的 `projectDir` 白名单（保留原有工程路径不覆盖）。
+3. **跑通 M0 焊盘 `42/43 → 58/59` 换芯重开回读实验**：放入裁剪好的 `.eprj3` 最小系统板，跑通 AB 换芯与 `importChanges → 保存 → session close --destroy → 新会话重开回读`。
