@@ -1,4 +1,6 @@
-# PinShift（芯迁）系统设计与立项规格书
+# [已归档] PinShift（芯迁）系统设计与立项规格书
+
+> **状态更新（2026-12-08）**：本早期方案已归档。项目正式报名已切换为官方「嵌入式开发 AI 助手」选题，请以最新定稿规格书 [2026-12-08-schfirm-design.md](./2026-12-08-schfirm-design.md) 与实施计划书 [2026-12-08-schfirm-implementation-plan.md](../plans/2026-12-08-schfirm-implementation-plan.md) 为准。
 
 - **赛事标签**：`#嘉立创EDA AI生态热身赛`（AI Agent 赛道 · AI 辅助工程改版方向）
 - **版本状态**：v1.0 立项定稿（2026-12-07）

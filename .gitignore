@@ -1,0 +1,27 @@
+# Python & uv
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+dist/
+build/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# 敏感配置与开放平台密钥（严禁入库）
+.env
+.env.*
+*.local.json
+
+# 第三方自动拉取的厂商标准外设库（通过 scripts/fetch_vendor_sdk.py 拉取）
+vendor_sdk/
+
+# 临时编译与运行产物（fixtures 基准真值除外）
+artifacts_out/
+tmp/
+*.o
+*.d
+!fixtures/**/*.map
+!fixtures/**/*.elf

@@ -1,0 +1,734 @@
+{
+  "schema_version": "schfirm.manifest.v1",
+  "project": "SchFirm",
+  "version": "0.1.0",
+  "audit_date": "2026-12-15",
+  "core": {
+    "skill_entry": "skills/schfirm/SKILL.md",
+    "references": [
+      "skills/schfirm/references/schematic-analysis.md",
+      "skills/schfirm/references/hardware-review.md",
+      "skills/schfirm/references/firmware-design.md",
+      "skills/schfirm/references/chip-migration.md",
+      "skills/schfirm/references/debugging.md",
+      "skills/schfirm/references/verification.md",
+      "skills/schfirm/references/tools.md"
+    ],
+    "python_package": "src/schfirm",
+    "cli_entrypoint": "schfirm",
+    "license": "MIT",
+    "packaging_mode": "core"
+  },
+  "discovery_policy": {
+    "env_override": "SCHFIRM_SKILL_ROOTS",
+    "search_order": [
+      "SCHFIRM_SKILL_ROOTS (OS path-separator delimited directories)",
+      "Adjacent sibling directories next to skills/schfirm/",
+      "Host plugin/skill roots exposed under user home (~/.gemini/config/plugins/*/skills, ~/.codex/skills, ~/.claude/skills)"
+    ],
+    "rules": [
+      "Never scan arbitrary personal project directories on first run.",
+      "Never overwrite user-installed companion skills or bundle personal configs, tokens, ports, or state.",
+      "Do not load companion hooks or auto-commit rules; invoke only verified single actions matching current permission scope."
+    ]
+  },
+  "companion_skills": [
+    {
+      "id": "embedded-dev",
+      "category": "methodology",
+      "source": "local_plugin:codex-embedded-skills",
+      "version_or_digest": "plugin-1.0.0; SKILL.md sha256:c06c0d673679af89",
+      "purpose": "Structured MCU development methodology (project identification, datasheet/netlist lookup, hardware isolation, topic references).",
+      "entrypoints": {
+        "skill_doc": "SKILL.md",
+        "read_only": [
+          "refs/*",
+          "modes/*",
+          "tools/include-graph.py"
+        ],
+        "stateful_or_mutating": [
+          "hooks/session-start.py",
+          "hooks/pre-write-check.py",
+          "tools/export_gains_to_c.py"
+        ]
+      },
+      "dependencies": [
+        "python>=3.11 (for helper scripts)"
+      ],
+      "side_effects": {
+        "writes_workspace": true,
+        "touches_hardware": false,
+        "external_network": false,
+        "has_hooks": true,
+        "notes": "Contains hooks/ directory (Claude hooks) and gain export writer. SchFirm distills methodology in own words and MUST NOT auto-load hooks or project memory workflows."
+      },
+      "packaging_mode": "local_reuse",
+      "license_basis": "No standalone LICENSE file in local copy (audited 2026-12-15); verify upstream license before redistribution.",
+      "discovery_or_package_location": "local_host_discovery:embedded-dev",
+      "native_fallbacks": [
+        "Use skills/schfirm/references/*.md directly without external methodology skills."
+      ]
+    },
+    {
+      "id": "embedded-development",
+      "category": "methodology",
+      "source": "local_plugin:codex-embedded-skills",
+      "version_or_digest": "plugin-1.0.0; SKILL.md sha256:1c985c7e2f34a75c",
+      "purpose": "On-demand reference notes for STM32CubeMX .ioc handling, DMA/USART, low-power, and bare-metal/RTOS patterns.",
+      "entrypoints": {
+        "skill_doc": "SKILL.md",
+        "read_only": [
+          "references/*"
+        ],
+        "stateful_or_mutating": []
+      },
+      "dependencies": [],
+      "side_effects": {
+        "writes_workspace": false,
+        "touches_hardware": false,
+        "external_network": false,
+        "has_hooks": false,
+        "notes": "Pure markdown reference bundle; preserve user project style and CubeMX USER CODE boundaries."
+      },
+      "packaging_mode": "local_reuse",
+      "license_basis": "No standalone LICENSE file in local copy (audited 2026-12-15); verify upstream license before redistribution.",
+      "discovery_or_package_location": "local_host_discovery:embedded-development",
+      "native_fallbacks": [
+        "Read project .ioc, SDK headers, and official chip reference manuals directly."
+      ]
+    },
+    {
+      "id": "embedded-code-review",
+      "category": "review",
+      "source": "local_plugin:codex-embedded-skills",
+      "version_or_digest": "plugin-1.0.0; SKILL.md sha256:bf074aad5d4a9b0a",
+      "purpose": "Structured embedded C/C++ code review checklists (quality, dead code, architecture, interrupt/resource hazards).",
+      "entrypoints": {
+        "skill_doc": "SKILL.md",
+        "read_only": [
+          "references/code-quality-checklist.md",
+          "references/solid-checklist.md",
+          "references/removal-plan.md"
+        ],
+        "stateful_or_mutating": []
+      },
+      "dependencies": [],
+      "side_effects": {
+        "writes_workspace": false,
+        "touches_hardware": false,
+        "external_network": false,
+        "has_hooks": false,
+        "notes": "Pure read-only checklists."
+      },
+      "packaging_mode": "local_reuse",
+      "license_basis": "No standalone LICENSE file in local copy (audited 2026-12-15); verify upstream license before redistribution.",
+      "discovery_or_package_location": "local_host_discovery:embedded-code-review",
+      "native_fallbacks": [
+        "Perform local manual review with compiler warnings (-Wall -Wextra) and git diff."
+      ]
+    },
+    {
+      "id": "embedded-review",
+      "category": "review",
+      "source": "local_plugin:codex-embedded-skills",
+      "version_or_digest": "plugin-1.0.0; SKILL.md sha256:edaaef437c52742e",
+      "purpose": "Embedded/firmware safety review references (memory safety, interrupt safety, hardware interface, C pitfalls) and diff prep.",
+      "entrypoints": {
+        "skill_doc": "SKILL.md",
+        "read_only": [
+          "references/memory-safety.md",
+          "references/interrupt-safety.md",
+          "references/hardware-interface.md",
+          "references/c-pitfalls.md",
+          "scripts/prepare-diff.sh"
+        ],
+        "stateful_or_mutating": [
+          "external_model_cross_review (requires explicit data-egress authorization)"
+        ]
+      },
+      "dependencies": [
+        "git",
+        "bash (only for scripts/prepare-diff.sh)"
+      ],
+      "side_effects": {
+        "writes_workspace": false,
+        "touches_hardware": false,
+        "external_network": true,
+        "has_hooks": false,
+        "notes": "Local checklists and diff prep are offline and read-only. Dual-model external review sends source diffs externally and MUST require explicit authorization."
+      },
+      "packaging_mode": "bundle_candidate_pending_audit",
+      "license_basis": "MIT License verified in local copy (Copyright (c) 2026 ylongwang2782); pending per-file resource/dependency audit before M5 bundling.",
+      "discovery_or_package_location": "local_host_discovery:embedded-review (M5 candidate: skills/embedded-review/)",
+      "native_fallbacks": [
+        "Use git diff and local compiler/static-analysis diagnostics."
+      ]
+    },
+    {
+      "id": "workflow",
+      "category": "orchestration",
+      "source": "local_plugin:codex-embedded-skills",
+      "version_or_digest": "plugin-1.0.0; SKILL.md sha256:5187fa1d3580f1fd",
+      "purpose": "Thin project discovery and build/flash/debug/observe pipeline orchestrator across sibling embedded skills.",
+      "entrypoints": {
+        "skill_doc": "SKILL.md",
+        "read_only": [
+          "scripts/workflow_plan.py --workspace <dir> --json"
+        ],
+        "stateful_or_mutating": [
+          "scripts/workflow_run.py"
+        ]
+      },
+      "read_only_verification": {
+        "scripts/workflow_plan.py": {
+          "sha256": "sha256:7c75e41c4f177b1f",
+          "local_dependencies": {
+            "scripts/workflow_runtime.py": "sha256:da1d7be1e654805c"
+          },
+          "python_modules": [],
+          "read_only_scope": "project_discovery_only"
+        }
+      },
+      "dependencies": [
+        "python>=3.11",
+        "sibling skill directories (keil, eide, gcc, jlink, openocd, probe-rs) for workflow_run.py"
+      ],
+      "side_effects": {
+        "writes_workspace": true,
+        "touches_hardware": true,
+        "external_network": false,
+        "has_hooks": false,
+        "notes": "workflow_plan.py is read-only and creates no files. workflow_run.py writes .embeddedskills/state.json and triggers sibling build/flash/debug backends; NEVER call workflow_run.py on read-only tasks."
+      },
+      "packaging_mode": "local_reuse",
+      "license_basis": "No standalone LICENSE file in local copy (audited 2026-12-15); verify upstream license before redistribution.",
+      "discovery_or_package_location": "local_host_discovery:workflow",
+      "native_fallbacks": [
+        "Discover *.uvprojx, CMakePresets.json, .eide/eide.yml, .ioc, .cproject, and Makefile directly via read-only file listing."
+      ]
+    },
+    {
+      "id": "keil",
+      "category": "build",
+      "source": "local_plugin:codex-embedded-skills",
+      "version_or_digest": "plugin-1.0.0; SKILL.md sha256:15be2ef497bf00bb",
+      "purpose": "Scan Keil MDK .uvprojx/.uvproj/.uvmpw projects, enumerate Targets, and execute authorized UV4 builds.",
+      "entrypoints": {
+        "skill_doc": "SKILL.md",
+        "read_only": [
+          "scripts/keil_project.py scan --root <dir> --json",
+          "scripts/keil_project.py targets --project <uvprojx> --json"
+        ],
+        "stateful_or_mutating": [
+          "scripts/keil_build.py"
+        ]
+      },
+      "read_only_verification": {
+        "scripts/keil_project.py": {
+          "sha256": "sha256:66a5cccbf6b2cc97",
+          "local_dependencies": {},
+          "python_modules": [],
+          "read_only_scope": "keil_project_scan_only"
+        }
+      },
+      "dependencies": [
+        "python>=3.11",
+        "Keil MDK UV4.exe (only for keil_build.py)"
+      ],
+      "side_effects": {
+        "writes_workspace": true,
+        "touches_hardware": false,
+        "external_network": false,
+        "has_hooks": false,
+        "notes": "keil_project.py scan/targets are strictly read-only. keil_build.py invokes UV4, creates build outputs, and writes .embeddedskills/state.json."
+      },
+      "packaging_mode": "local_reuse",
+      "license_basis": "No standalone LICENSE file in local copy (audited 2026-12-15); verify upstream license before redistribution.",
+      "discovery_or_package_location": "local_host_discovery:keil",
+      "native_fallbacks": [
+        "Parse .uvprojx XML read-only; run UV4 -b <project.uvprojx> -t <target> -j0 -o <log> when authorized."
+      ]
+    },
+    {
+      "id": "eide",
+      "category": "build",
+      "source": "local_plugin:codex-embedded-skills",
+      "version_or_digest": "plugin-1.0.0; SKILL.md sha256:e61c63b456a6702b",
+      "purpose": "Scan .eide/eide.yml projects, enumerate configurations, analyze ELF size, and run authorized unify_builder builds.",
+      "entrypoints": {
+        "skill_doc": "SKILL.md",
+        "read_only": [
+          "scripts/eide_project.py scan --root <dir> --json",
+          "scripts/eide_project.py configs --project <dir> --json",
+          "scripts/eide_size.py"
+        ],
+        "stateful_or_mutating": [
+          "scripts/eide_build.py"
+        ]
+      },
+      "read_only_verification": {
+        "scripts/eide_project.py": {
+          "sha256": "sha256:1e3df0e56878467e",
+          "local_dependencies": {},
+          "python_modules": [
+            "yaml"
+          ],
+          "read_only_scope": "eide_project_scan_only"
+        },
+        "scripts/eide_size.py": {
+          "sha256": "sha256:2c48655685ad7854",
+          "local_dependencies": {
+            "scripts/eide_runtime.py": "sha256:f348ebeb11ab4989"
+          },
+          "python_modules": [],
+          "read_only_scope": "elf_size_read_only"
+        }
+      },
+      "dependencies": [
+        "python>=3.11",
+        "pyyaml",
+        "unify_builder (VS Code EIDE extension, only for eide_build.py)"
+      ],
+      "side_effects": {
+        "writes_workspace": true,
+        "touches_hardware": false,
+        "external_network": false,
+        "has_hooks": false,
+        "notes": "eide_project.py scan/configs and eide_size.py are read-only. eide_build.py writes build outputs and .embeddedskills/state.json."
+      },
+      "packaging_mode": "local_reuse",
+      "license_basis": "No standalone LICENSE file in local copy (audited 2026-12-15); verify upstream license before redistribution.",
+      "discovery_or_package_location": "local_host_discovery:eide",
+      "native_fallbacks": [
+        "Inspect .eide/eide.yml read-only; invoke arm-none-eabi-size / unify_builder natively when installed and authorized."
+      ]
+    },
+    {
+      "id": "gcc",
+      "category": "build",
+      "source": "local_plugin:codex-embedded-skills",
+      "version_or_digest": "plugin-1.0.0; SKILL.md sha256:d8908c80113c483c",
+      "purpose": "Scan CMake embedded projects, list presets, analyze ELF size, and run authorized CMake + arm-none-eabi-gcc builds.",
+      "entrypoints": {
+        "skill_doc": "SKILL.md",
+        "read_only": [
+          "scripts/gcc_project.py scan --root <dir> --json",
+          "scripts/gcc_project.py presets --project <dir> --json",
+          "scripts/gcc_size.py analyze <elf> --json",
+          "scripts/gcc_size.py compare <elf_a> <elf_b> --json"
+        ],
+        "stateful_or_mutating": [
+          "scripts/gcc_build.py"
+        ]
+      },
+      "read_only_verification": {
+        "scripts/gcc_project.py": {
+          "sha256": "sha256:5965e4a44f44d3df",
+          "local_dependencies": {},
+          "python_modules": [],
+          "read_only_scope": "cmake_project_scan_only"
+        },
+        "scripts/gcc_size.py": {
+          "sha256": "sha256:d0a129d532052cde",
+          "local_dependencies": {
+            "scripts/gcc_runtime.py": "sha256:824b5ed4575541e3"
+          },
+          "python_modules": [],
+          "read_only_scope": "elf_size_read_only"
+        }
+      },
+      "dependencies": [
+        "python>=3.11",
+        "cmake",
+        "ninja (optional)",
+        "arm-none-eabi-gcc / arm-none-eabi-size"
+      ],
+      "side_effects": {
+        "writes_workspace": true,
+        "touches_hardware": false,
+        "external_network": false,
+        "has_hooks": false,
+        "notes": "Targets CMakePresets projects. Plain Makefile, STM32CubeIDE, and WCH RISC-V projects use native build commands. gcc_build.py writes build outputs and .embeddedskills/state.json."
+      },
+      "packaging_mode": "local_reuse",
+      "license_basis": "No standalone LICENSE file in local copy (audited 2026-12-15); verify upstream license before redistribution.",
+      "discovery_or_package_location": "local_host_discovery:gcc",
+      "native_fallbacks": [
+        "cmake --preset <preset> && cmake --build --preset <preset>",
+        "make / mingw32-make -f Makefile",
+        "arm-none-eabi-size --format=berkeley <elf>"
+      ]
+    },
+    {
+      "id": "jlink",
+      "category": "debug_flash",
+      "source": "local_plugin:codex-embedded-skills",
+      "version_or_digest": "plugin-1.0.0; SKILL.md sha256:3208ac2f971b5a69",
+      "purpose": "SEGGER J-Link probe discovery, flashing, reset, memory/register inspection, GDB server, and RTT/SWO capture.",
+      "entrypoints": {
+        "skill_doc": "SKILL.md",
+        "read_only": [],
+        "stateful_or_mutating": [
+          "scripts/jlink_exec.py",
+          "scripts/jlink_gdb.py",
+          "scripts/jlink_rtt.py",
+          "scripts/jlink_swo.py"
+        ]
+      },
+      "dependencies": [
+        "python>=3.11",
+        "SEGGER J-Link Software Pack (JLink.exe, JLinkGDBServerCL.exe)"
+      ],
+      "side_effects": {
+        "writes_workspace": true,
+        "touches_hardware": true,
+        "external_network": false,
+        "has_hooks": false,
+        "notes": "Requires SEGGER J-Link hardware/software; writes .embeddedskills/state.json and touches debug probe. Mutually exclusive with other debug probe backends."
+      },
+      "packaging_mode": "local_reuse",
+      "license_basis": "No standalone LICENSE file in local copy (audited 2026-12-15); verify upstream license before redistribution.",
+      "discovery_or_package_location": "local_host_discovery:jlink",
+      "native_fallbacks": [
+        "JLink.exe -CommanderScript <script>",
+        "STM32_Programmer_CLI or pyocd (for ST-Link/CMSIS-DAP targets)"
+      ]
+    },
+    {
+      "id": "openocd",
+      "category": "debug_flash",
+      "source": "local_plugin:codex-embedded-skills",
+      "version_or_digest": "plugin-1.0.0; SKILL.md sha256:3fac6ece22de3ba0",
+      "purpose": "OpenOCD probe discovery, flashing, Flash erase, GDB server, reset, telnet debugging, ITM/semihosting capture.",
+      "entrypoints": {
+        "skill_doc": "SKILL.md",
+        "read_only": [],
+        "stateful_or_mutating": [
+          "scripts/openocd_run.py",
+          "scripts/openocd_gdb.py",
+          "scripts/openocd_itm.py",
+          "scripts/openocd_semihosting.py"
+        ]
+      },
+      "dependencies": [
+        "python>=3.11",
+        "openocd",
+        "arm-none-eabi-gdb (for GDB sessions)"
+      ],
+      "side_effects": {
+        "writes_workspace": true,
+        "touches_hardware": true,
+        "external_network": false,
+        "has_hooks": false,
+        "notes": "Touches hardware probe and writes .embeddedskills/state.json. For CH32V203 verify WCH-specific OpenOCD/WCH-Link support rather than assuming generic RISC-V support."
+      },
+      "packaging_mode": "local_reuse",
+      "license_basis": "No standalone LICENSE file in local copy (audited 2026-12-15); verify upstream license before redistribution.",
+      "discovery_or_package_location": "local_host_discovery:openocd",
+      "native_fallbacks": [
+        "openocd -f interface/<if>.cfg -f target/<target>.cfg",
+        "STM32_Programmer_CLI -c port=SWD (for STM32 + ST-Link)",
+        "pyocd (for ARM Cortex-M with CMSIS-DAP / ST-Link)"
+      ]
+    },
+    {
+      "id": "probe-rs",
+      "category": "debug_flash",
+      "source": "local_plugin:codex-embedded-skills",
+      "version_or_digest": "plugin-1.0.0; SKILL.md sha256:11e9b6a5476678b7",
+      "purpose": "probe-rs probe listing, flashing, reset, memory read/write, GDB server, and RTT streaming.",
+      "entrypoints": {
+        "skill_doc": "SKILL.md",
+        "read_only": [],
+        "stateful_or_mutating": [
+          "scripts/probe_rs_exec.py",
+          "scripts/probe_rs_gdb.py",
+          "scripts/probe_rs_rtt.py"
+        ]
+      },
+      "dependencies": [
+        "python>=3.11",
+        "probe-rs CLI"
+      ],
+      "side_effects": {
+        "writes_workspace": true,
+        "touches_hardware": true,
+        "external_network": false,
+        "has_hooks": false,
+        "notes": "Touches hardware probe and writes .embeddedskills/state.json. Verify exact chip support before selecting for GD32/CH32."
+      },
+      "packaging_mode": "local_reuse",
+      "license_basis": "No standalone LICENSE file in local copy (audited 2026-12-15); verify upstream license before redistribution.",
+      "discovery_or_package_location": "local_host_discovery:probe-rs",
+      "native_fallbacks": [
+        "probe-rs list (when probe-rs CLI is installed)",
+        "STM32_Programmer_CLI / pyocd / WCHISPTool depending on MCU and probe"
+      ]
+    },
+    {
+      "id": "stm32-debug",
+      "category": "debug_flash",
+      "source": "local_plugin:codex-embedded-skills",
+      "version_or_digest": "plugin-1.0.0; SKILL.md sha256:60b26da9e7d0",
+      "purpose": "STM32-specific SVD register lookup, GDB/SWO monitoring, and flash/debug orchestration.",
+      "entrypoints": {
+        "skill_doc": "SKILL.md",
+        "read_only": [
+          "scripts/read_svd.py"
+        ],
+        "stateful_or_mutating": [
+          "scripts/stm32_debug.py",
+          "scripts/stm32_monitor.py",
+          "scripts/flash.sh",
+          "scripts/monitor_swo.sh"
+        ]
+      },
+      "dependencies": [
+        "python>=3.11",
+        "arm-none-eabi-gdb",
+        "ST-LINK_gdbserver or openocd",
+        "CMSIS SVD files"
+      ],
+      "side_effects": {
+        "writes_workspace": true,
+        "touches_hardware": true,
+        "external_network": false,
+        "has_hooks": false,
+        "notes": "read_svd.py is read-only for SVD register definitions; stm32_debug.py saves session state and controls debug probes. Mutually exclusive with other probe backends."
+      },
+      "packaging_mode": "local_reuse",
+      "license_basis": "No standalone LICENSE file in local copy (audited 2026-12-15); verify upstream license before redistribution.",
+      "discovery_or_package_location": "local_host_discovery:stm32-debug",
+      "native_fallbacks": [
+        "Inspect CMSIS SVD XML files read-only; run arm-none-eabi-gdb with ST-LINK_gdbserver when authorized."
+      ]
+    },
+    {
+      "id": "embedded-debugger",
+      "category": "debug_flash",
+      "source": "local_plugin:codex-embedded-skills",
+      "version_or_digest": "plugin-1.0.0; SKILL.md sha256:1cce4fb05f8a220b",
+      "purpose": "Hardware debugging workflow for probe-rs targets via embedded-debugger-mcp.",
+      "entrypoints": {
+        "skill_doc": "SKILL.md",
+        "read_only": [],
+        "stateful_or_mutating": [
+          "embedded-debugger-mcp (MCP server / CLI probe session)"
+        ]
+      },
+      "dependencies": [
+        "embedded-debugger-mcp binary",
+        "Supported hardware debug probe"
+      ],
+      "side_effects": {
+        "writes_workspace": false,
+        "touches_hardware": true,
+        "external_network": false,
+        "has_hooks": false,
+        "notes": "Only enable when target chip and debug probe are confirmed supported and no other debug server holds the probe."
+      },
+      "packaging_mode": "local_reuse",
+      "license_basis": "No standalone LICENSE file in local copy (audited 2026-12-15); verify upstream license before redistribution.",
+      "discovery_or_package_location": "local_host_discovery:embedded-debugger",
+      "native_fallbacks": [
+        "Use STM32_Programmer_CLI, ST-LINK_gdbserver, pyocd, or openocd directly."
+      ]
+    },
+    {
+      "id": "serial",
+      "category": "observe_io",
+      "source": "local_plugin:codex-embedded-skills",
+      "version_or_digest": "plugin-1.0.0; SKILL.md sha256:beb7cdcaf3a247fd",
+      "purpose": "Enumerate serial COM ports, monitor/log bounded UART captures, view hex streams, and send authorized frames.",
+      "entrypoints": {
+        "skill_doc": "SKILL.md",
+        "read_only": [
+          "scripts/serial_scan.py --json"
+        ],
+        "stateful_or_mutating": [
+          "scripts/serial_monitor.py",
+          "scripts/serial_log.py",
+          "scripts/serial_hex.py",
+          "scripts/serial_mux.py"
+        ]
+      },
+      "read_only_verification": {
+        "scripts/serial_scan.py": {
+          "sha256": "sha256:0ad473de2b78a5bf",
+          "local_dependencies": {
+            "scripts/serial_runtime.py": "sha256:eb8a62f4cbc407b1"
+          },
+          "python_modules": [
+            "serial"
+          ],
+          "read_only_scope": "os_port_metadata_scan_only"
+        }
+      },
+      "dependencies": [
+        "python>=3.11",
+        "pyserial"
+      ],
+      "side_effects": {
+        "writes_workspace": true,
+        "touches_hardware": true,
+        "external_network": false,
+        "has_hooks": false,
+        "notes": "serial_scan.py --json only queries OS port metadata and creates zero files. serial_monitor.py / serial_log.py open COM ports, write .embeddedskills/state.json and logs; distinguish passive listening from transmitting bytes, and release port on exit."
+      },
+      "packaging_mode": "local_reuse",
+      "license_basis": "No standalone LICENSE file in local copy (audited 2026-12-15); verify upstream license before redistribution.",
+      "discovery_or_package_location": "local_host_discovery:serial",
+      "native_fallbacks": [
+        "python -m serial.tools.list_ports -v"
+      ]
+    },
+    {
+      "id": "can",
+      "category": "observe_io",
+      "source": "local_plugin:codex-embedded-skills",
+      "version_or_digest": "plugin-1.0.0; SKILL.md sha256:a9716730c7bb79f0",
+      "purpose": "Scan CAN/CAN-FD interfaces, decode DBC logs, monitor/record frames, and transmit authorized test frames.",
+      "entrypoints": {
+        "skill_doc": "SKILL.md",
+        "read_only": [
+          "scripts/can_scan.py --json",
+          "scripts/can_decode.py"
+        ],
+        "stateful_or_mutating": [
+          "scripts/can_monitor.py",
+          "scripts/can_log.py",
+          "scripts/can_send.py"
+        ]
+      },
+      "dependencies": [
+        "python>=3.11",
+        "python-can",
+        "cantools (optional for DBC decoding)"
+      ],
+      "side_effects": {
+        "writes_workspace": true,
+        "touches_hardware": true,
+        "external_network": false,
+        "has_hooks": false,
+        "notes": "can_scan.py is read-only (requires python-can). can_monitor.py / can_log.py open bus interfaces and write .embeddedskills/state.json; can_send.py transmits frames onto the bus and requires explicit authorization."
+      },
+      "packaging_mode": "local_reuse",
+      "license_basis": "No standalone LICENSE file in local copy (audited 2026-12-15); verify upstream license before redistribution.",
+      "discovery_or_package_location": "local_host_discovery:can",
+      "native_fallbacks": [
+        "Parse offline .asc/.blf/CSV frame logs directly in Python without opening live CAN hardware."
+      ]
+    },
+    {
+      "id": "terminal",
+      "category": "observe_io",
+      "source": "local_plugin:codex-embedded-skills",
+      "version_or_digest": "plugin-1.0.0; SKILL.md sha256:93fdc326ded7d08f",
+      "purpose": "Stateful interactive console sessions (serial/SSH/local shell) for menu or AT/CLI device debugging.",
+      "entrypoints": {
+        "skill_doc": "SKILL.md",
+        "read_only": [
+          "scripts/terminal_session.py list"
+        ],
+        "stateful_or_mutating": [
+          "scripts/terminal_session.py start",
+          "scripts/terminal_session.py send",
+          "scripts/terminal_session.py stop"
+        ]
+      },
+      "dependencies": [
+        "python>=3.11",
+        "pyserial (for serial sessions)"
+      ],
+      "side_effects": {
+        "writes_workspace": true,
+        "touches_hardware": true,
+        "external_network": false,
+        "has_hooks": false,
+        "notes": "Starting sessions spawns background processes and writes .embeddedskills/state.json and session logs; sending commands requires explicit authorization and sessions must be stopped to release ports."
+      },
+      "packaging_mode": "local_reuse",
+      "license_basis": "No standalone LICENSE file in local copy (audited 2026-12-15); verify upstream license before redistribution.",
+      "discovery_or_package_location": "local_host_discovery:terminal",
+      "native_fallbacks": [
+        "Use bounded single-shot serial capture or read existing device console logs."
+      ]
+    },
+    {
+      "id": "stm32-freertos-developer",
+      "category": "rtos",
+      "source": "local_plugin:codex-embedded-skills",
+      "version_or_digest": "plugin-1.0.0; SKILL.md sha256:062b3612ecbe1f35",
+      "purpose": "FreeRTOS task/queue/ISR context reference and FreeRTOSConfig.h checker when an existing firmware already uses FreeRTOS.",
+      "entrypoints": {
+        "skill_doc": "SKILL.md",
+        "read_only": [
+          "scripts/freertos_config_check.py <FreeRTOSConfig.h> --json"
+        ],
+        "stateful_or_mutating": [
+          "scripts/freertos_config_check.py -o <out>"
+        ]
+      },
+      "dependencies": [
+        "python>=3.11"
+      ],
+      "side_effects": {
+        "writes_workspace": false,
+        "touches_hardware": false,
+        "external_network": false,
+        "has_hooks": false,
+        "notes": "Load ONLY when target project actually uses FreeRTOS; never auto-introduce RTOS into bare-metal projects. Omit -o/--output to stay read-only."
+      },
+      "packaging_mode": "local_reuse",
+      "license_basis": "No standalone LICENSE file in local copy (audited 2026-12-15); verify upstream license before redistribution.",
+      "discovery_or_package_location": "local_host_discovery:stm32-freertos-developer",
+      "native_fallbacks": [
+        "Inspect FreeRTOSConfig.h and NVIC/priority group definitions directly."
+      ]
+    },
+    {
+      "id": "easyeda-agent",
+      "category": "eda",
+      "source": "local_plugin:easyeda-agent (https://github.com/zhoushoujianwork/easyeda-agent)",
+      "version_or_digest": "1.22.0; SKILL.md sha256:197b46e0b98141ec",
+      "purpose": "Inspect live EasyEDA Pro project context, schematic pages, components, and connectivity via local daemon/connector.",
+      "entrypoints": {
+        "skill_doc": "SKILL.md",
+        "read_only": [
+          "easyeda health",
+          "easyeda project info",
+          "easyeda project doc",
+          "easyeda sch pages",
+          "easyeda sch list",
+          "easyeda sch read",
+          "easyeda sch status",
+          "easyeda sch connectivity",
+          "easyeda sch nets"
+        ],
+        "stateful_or_mutating": [
+          "easyeda sch netlist (writes .easyeda/artifacts/)",
+          "easyeda sch place/wire/modify/delete/save/apply",
+          "easyeda pcb * (mutating commands)"
+        ]
+      },
+      "dependencies": [
+        "easyeda CLI binary (v1.22.0)",
+        "EasyEDA Pro desktop client + active connector daemon (for live queries)"
+      ],
+      "side_effects": {
+        "writes_workspace": true,
+        "touches_hardware": false,
+        "external_network": false,
+        "has_hooks": false,
+        "notes": "SchFirm treats schematics and PCBs as ALWAYS read-only. Only use confirmed zero-write query subcommands when EasyEDA Pro is open to the verified matching project; avoid easyeda sch netlist in zero-write mode because it writes to .easyeda/artifacts/. Fall back to offline exported netlist JSON or .eprj3 files via schfirm."
+      },
+      "packaging_mode": "bundle_candidate_pending_audit",
+      "license_basis": "MIT License verified in local copy (Copyright (c) 2026 zhoushoujianwork and contributors); pending per-file resource, binary dependency, and notice audit before M5 bundling.",
+      "discovery_or_package_location": "local_host_discovery:easyeda-agent (M5 candidate: skills/easyeda-agent/)",
+      "native_fallbacks": [
+        "schfirm read-netlist <exported-sch.json>",
+        "schfirm inspect-v3 <page.esch2>"
+      ]
+    }
+  ]
+}

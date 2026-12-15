@@ -1,4 +1,6 @@
-# PinShift（芯迁）项目完整实施计划
+# [已归档] PinShift（芯迁）项目完整实施计划
+
+> **状态更新（2026-12-08）**：本早期计划已归档。项目正式报名已切换为官方「嵌入式开发 AI 助手」选题，请以最新实施计划书 [2026-12-08-schfirm-implementation-plan.md](./2026-12-08-schfirm-implementation-plan.md) 与设计规格书 [2026-12-08-schfirm-design.md](../specs/2026-12-08-schfirm-design.md) 为准。
 
 - **关联规格书**：[2026-12-07-pinshift-design.md](../specs/2026-12-07-pinshift-design.md)
 - **赛事周期**：2026-12-07 — 2027-02-12（共约 9.5 周，`#嘉立创EDA AI生态热身赛` AI Agent 赛道）

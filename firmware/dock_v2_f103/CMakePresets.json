@@ -1,0 +1,27 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 21,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "f103-dock-v2-debug",
+      "displayName": "STM32F103C8T6 Carrier Dock V2 (Debug)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/f103-dock-v2-debug",
+      "toolchainFile": "${sourceDir}/cmake/arm-none-eabi-gcc.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "f103-dock-v2-debug",
+      "configurePreset": "f103-dock-v2-debug"
+    }
+  ]
+}

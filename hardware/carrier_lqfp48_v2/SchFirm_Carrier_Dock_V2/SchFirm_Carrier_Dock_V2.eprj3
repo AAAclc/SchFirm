@@ -1,0 +1,101 @@
+{
+  "name": "SchFirm_Carrier_Dock_V2",
+  "owner_uuid": "0819f05c4eef4c71ace90d822a990e87",
+  "creator_uuid": "0819f05c4eef4c71ace90d822a990e87",
+  "created_at": "2026-12-10 19:38:32",
+  "updated_at": "2026-12-10 19:38:32",
+  "modifier_uuid": "0819f05c4eef4c71ace90d822a990e87",
+  "content": "SchFirm Blue Pill 扩展底板 V2，带键位、UART 电源隔离和故障注入保护",
+  "archive": false,
+  "cbb_project": 0,
+  "thumb": "",
+  "ticket": 1,
+  "g_ticket": 1,
+  "boards": [],
+  "block_symbol_attrs_groups": {},
+  "default_sheet": "055da5aee9d752bc",
+  "branch_uuid": "",
+  "pcb_count": 0,
+  "format": "folder",
+  "profile": {
+    "boards": {
+      "c3adc0b8d4b85861": {
+        "uuid": "c3adc0b8d4b85861",
+        "title": "Board1",
+        "zIndex": 1
+      },
+      "e6ff2abffe42019d": {
+        "uuid": "e6ff2abffe42019d",
+        "title": "Board2",
+        "zIndex": 2
+      }
+    },
+    "schematics": {
+      "c5fe35f28c8759d0": {
+        "uuid": "c5fe35f28c8759d0",
+        "name": "Schematic1",
+        "board": "e6ff2abffe42019d",
+        "source": "",
+        "version": "1796904966808",
+        "updateTime": 1796904966808
+      }
+    },
+    "sheets": {
+      "055da5aee9d752bc": {
+        "uuid": "055da5aee9d752bc",
+        "title": "P1",
+        "schematic_uuid": "c5fe35f28c8759d0",
+        "zIndex": 1,
+        "source": "",
+        "version": "1796904966808",
+        "updateTime": 1796904966808
+      }
+    },
+    "pcbs": {
+      "6573e799059256ed": {
+        "uuid": "6573e799059256ed",
+        "title": "PCB1",
+        "board": "c3adc0b8d4b85861",
+        "parent_uuid": "",
+        "source": "",
+        "version": "1796904977554",
+        "updateTime": 1796904977554
+      }
+    },
+    "panels": {
+      "182c94d8610b5b11": {
+        "uuid": "182c94d8610b5b11",
+        "title": "Panel1",
+        "zIndex": null
+      }
+    },
+    "blockSymbols": {},
+    "owner": {
+      "uuid": "0819f05c4eef4c71ace90d822a990e87"
+    },
+    "simSchematics": {},
+    "simulations": {}
+  },
+  "config": {
+    "defaultSheet": "055da5aee9d752bc",
+    "settings": {
+      "UNIVERSAL": {
+        "dataType": "UNIVERSAL",
+        "data": {
+          "allowLibRename": true,
+          "defaultNetName": true,
+          "wireMultipleNet": true,
+          "netFlagCrossLayerConnection": true,
+          "netLabelCrossPageConnection": true,
+          "busGenerateNetClass": true,
+          "relevanceDisplayRow": "SINGLE",
+          "relevanceBelongSchPage": "NAME",
+          "relevanceLocation": "ZONE",
+          "multipartCrossLayer": true,
+          "nonElectronicAddIntoBom": false,
+          "nonElectronicUpdatePcb": false
+        }
+      }
+    }
+  }
+}

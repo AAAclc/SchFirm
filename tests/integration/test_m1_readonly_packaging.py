@@ -1,0 +1,307 @@
+"""M1 集成测试（含 R4/R5/R6 补验）：核心包与多 Skill 隔离只读验证、非 Gemini 宿主与盲测样例核验."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from schfirm.netlist import read_exported_netlist_file, trace_component, trace_endpoint
+from schfirm.skills_bridge import ENV_SKILL_ROOTS, inspect_companion_skills
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SKILL_DIR = REPO_ROOT / "skills" / "schfirm"
+MANIFEST_PATH = REPO_ROOT / "manifest.json"
+V7_NETLIST = REPO_ROOT / "hardware" / "PID_Balance_Car_3MCU_V7" / "验收" / "V7-sch.json"
+RENAMED_NETLIST = REPO_ROOT / "evals" / "m1" / "fixtures" / "renamed_v7_netlist.json"
+BLIND_NETLIST = REPO_ROOT / "evals" / "m1" / "fixtures" / "blind_renamed_v7_netlist.json"
+SWAPPED_NETLIST = REPO_ROOT / "evals" / "m1" / "fixtures" / "swapped_v7_netlist.json"
+
+
+def _snapshot_tree(root: Path) -> dict[str, str]:
+    """记录目录树下全部文件的相对路径与 SHA-256，用于验证绝对零写入."""
+    snap: dict[str, str] = {}
+    for p in sorted(root.rglob("*")):
+        rel = p.relative_to(root).as_posix()
+        if p.is_dir():
+            snap[rel + "/"] = "<DIR>"
+        else:
+            snap[rel] = hashlib.sha256(p.read_bytes()).hexdigest()
+    return snap
+
+
+def _run_schfirm(args: list[str], *, cwd: Path, env: dict[str, str]) -> dict:
+    proc = subprocess.run(
+        [sys.executable, "-m", "schfirm.cli", *args],
+        cwd=str(cwd),
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    assert proc.returncode == 0, f"cmd failed ({proc.returncode}): {proc.stderr}\n{proc.stdout}"
+    return json.loads(proc.stdout)
+
+
+def test_r5_skill_docs_extensible_hygiene_and_no_answer_leakage() -> None:
+    """R5：验证必需参考页、双向链接可达性与零旧命令/零答案泄漏，且允许按里程碑新增专题页."""
+    skill_md = (SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
+    refs = sorted((SKILL_DIR / "references").glob("*.md"))
+    ref_names = {r.name for r in refs}
+    assert {"schematic-analysis.md", "tools.md"}.issubset(ref_names)
+
+    linked_refs: set[str] = set()
+    for link in re.findall(r"\[[^\]]+\]\(([^)]+)\)", skill_md):
+        if not link.startswith(("http://", "https://")):
+            target = SKILL_DIR / link
+            assert target.exists(), f"SKILL.md 存在失效链接: {link}"
+            if target.parent.name == "references":
+                linked_refs.add(target.name)
+
+    # 每份放在 references/ 下的专题页都必须从入口可达
+    assert ref_names == linked_refs, f"存在未被 SKILL.md 索引的参考页: {ref_names - linked_refs}"
+
+    removed_legacy_cmds = (
+        "check_schematic",
+        "gen_bsp",
+        "build_symbol_ledger",
+        "analyze_impact",
+        "check_residual",
+        "check_diff_locality",
+        "build_and_check",
+        "hil_run",
+        "render_report",
+    )
+    all_skill_text = "\n".join([skill_md, *(r.read_text(encoding="utf-8") for r in refs)])
+    for legacy in removed_legacy_cmds:
+        assert legacy not in all_skill_text, f"skills/schfirm/ 仍残留未实现旧命令: {legacy}"
+
+    leaked_tokens = (
+        "Trig_RX_SCL",
+        "Echo_TX_SDA",
+        "bluetooth_rx",
+        "bluetooth_tx",
+        "PID_Project_Balance_Car",
+        "J6.3",
+        "J5.3",
+        "25.02 ms",
+    )
+    for token in leaked_tokens:
+        assert token not in all_skill_text, f"通用 Skill 不得硬编码样例答案或特定常数: {token}"
+
+
+def test_r6_renamed_blind_and_swapped_fixtures() -> None:
+    """R6：验证改名样例无残留旧网名、盲测样例无线索、改线对照样例正确改变端点对端."""
+    old_nets = (
+        "Trig_RX_SCL",
+        "Echo_TX_SDA",
+        "bluetooth_rx",
+        "bluetooth_tx",
+        "DBG_B15",
+        "DBG_A8",
+    )
+    renamed_text = RENAMED_NETLIST.read_text(encoding="utf-8")
+    for old_net in old_nets:
+        assert old_net not in renamed_text, f"renamed_v7_netlist.json 残留旧网名: {old_net}"
+
+    blind_text = BLIND_NETLIST.read_text(encoding="utf-8")
+    for clue in (*old_nets, "DEBUG", "PID_", "bluetooth"):
+        assert clue not in blind_text, f"blind_renamed_v7_netlist.json 残留线索: {clue}"
+
+    orig = read_exported_netlist_file(V7_NETLIST)
+    ren = read_exported_netlist_file(RENAMED_NETLIST)
+    blind = read_exported_netlist_file(BLIND_NETLIST)
+    swapped = read_exported_netlist_file(SWAPPED_NETLIST)
+
+    for nl in (ren, blind, swapped):
+        assert len(nl.components) == len(orig.components) == 44
+        assert nl.total_pins == orig.total_pins == 172
+        assert len(nl.nets) == len(orig.nets) == 37
+
+    for nl in (ren, blind):
+        p_mon_3 = trace_endpoint(nl, "P_MON.3")
+        assert p_mon_3["resolved"] is True
+        assert p_mon_3["pin"]["net"] == "BUS_ALPHA"
+        assert {
+            (p["designator"], p["pin_number"], p["pin_name"]) for p in p_mon_3["pin"]["peers"]
+        } == {("P_SENS", "3", "3"), ("SOCK_CORE", "6", "A9")}
+
+        sock = trace_component(nl, "SOCK_CORE")
+        pins_by_num = {p["pin_number"]: p for p in sock["matches"][0]["pins"]}
+        assert pins_by_num["35"]["net"] == "LINK_A"
+        assert {(p["designator"], p["pin_number"]) for p in pins_by_num["35"]["peers"]} == {
+            ("P_RADIO", "4")
+        }
+
+    # 改线不改名对照：J6.3 与 J4.4 交换网络后结论必须随之翻转
+    sw_j6 = trace_endpoint(swapped, "J6.3")
+    assert sw_j6["resolved"] is True
+    assert sw_j6["pin"]["net"] == "bluetooth_rx"
+    assert {(p["designator"], p["pin_number"]) for p in sw_j6["pin"]["peers"]} == {("U1", "35")}
+
+    sw_j4 = trace_endpoint(swapped, "J4.4")
+    assert sw_j4["resolved"] is True
+    assert sw_j4["pin"]["net"] == "Trig_RX_SCL"
+    assert {(p["designator"], p["pin_number"]) for p in sw_j4["pin"]["peers"]} == {
+        ("J5", "3"),
+        ("U1", "6"),
+    }
+
+
+def _prepare_isolated_workspace(ws: Path) -> None:
+    """构造含网表、CubeMX .ioc 与 Keil .uvprojx 的独立只读测试工作区."""
+    ws.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(BLIND_NETLIST, ws / "board-sch.json")
+    (ws / "demo.ioc").write_text(
+        "Mcu.Name=STM32F103C8Tx\nPB10.Signal=USART3_TX\nPB11.Signal=USART3_RX\n",
+        encoding="utf-8",
+    )
+    (ws / "demo.uvprojx").write_text(
+        """<?xml version="1.0" encoding="UTF-8" standalone="no" ?>
+<Project>
+  <Targets>
+    <Target>
+      <TargetName>Target 1</TargetName>
+    </Target>
+  </Targets>
+</Project>
+""",
+        encoding="utf-8",
+    )
+
+
+def test_core_only_isolated_environment_zero_writes(tmp_path: Path) -> None:
+    """M1 §1.3：仅安装核心包的隔离环境中完成咨询与发现，前后文件哈希完全一致、无 .embeddedskills/."""
+    bundle_dir = tmp_path / "core_pkg"
+    shutil.copytree(SKILL_DIR, bundle_dir / "skills" / "schfirm")
+    shutil.copy2(MANIFEST_PATH, bundle_dir / "manifest.json")
+
+    ws = tmp_path / "ws_core_only"
+    _prepare_isolated_workspace(ws)
+    before_ws = _snapshot_tree(ws)
+    before_pkg = _snapshot_tree(bundle_dir)
+
+    env = dict(os.environ)
+    env[ENV_SKILL_ROOTS] = ""
+
+    doc_out = _run_schfirm(["doctor", "--task", "schematic"], cwd=ws, env=env)
+    assert doc_out["status"] == "PASS"
+    assert doc_out["data"]["companion_skills"]["available_count"] == 0
+
+    tools_out = _run_schfirm(
+        [
+            "tools",
+            "--manifest",
+            str(bundle_dir / "manifest.json"),
+            "--discover-workspace",
+            str(ws),
+            "--include-ports",
+        ],
+        cwd=ws,
+        env=env,
+    )
+    assert tools_out["status"] == "PASS"
+    assert tools_out["data"]["catalog"]["available_count"] == 0
+    disc = tools_out["data"]["workspace_discovery"]
+    assert all(b["backend"].startswith("native_fallback") for b in disc["invoked_backends"])
+    assert disc["scanners"]["keil"]["result"]["count"] == 1
+    assert len(disc["native_artifacts"]["cubemx_ioc_files"]) == 1
+    assert len(disc["native_artifacts"]["exported_netlists"]) == 1
+
+    nl_out = _run_schfirm(
+        ["read-netlist", str(ws / "board-sch.json"), "--component", "P_MON"],
+        cwd=ws,
+        env=env,
+    )
+    assert nl_out["status"] == "PASS"
+    assert nl_out["data"]["query_result"]["resolved"] is True
+
+    assert not (ws / ".embeddedskills").exists()
+    assert _snapshot_tree(ws) == before_ws
+    assert _snapshot_tree(bundle_dir) == before_pkg
+
+
+def test_r5_non_gemini_host_discovery(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """R5：在非 Gemini 宿主布局（~/.codex/skills 与 ~/.claude/skills）下准确发现配套 Skill."""
+    fake_home = tmp_path / "fake_home"
+    codex_keil = fake_home / ".codex" / "skills" / "keil"
+    claude_serial = fake_home / ".claude" / "skills" / "serial"
+    codex_keil.mkdir(parents=True)
+    claude_serial.mkdir(parents=True)
+    (codex_keil / "SKILL.md").write_text("---\nname: keil\n---\n", encoding="utf-8")
+    (claude_serial / "SKILL.md").write_text("---\nname: serial\n---\n", encoding="utf-8")
+
+    monkeypatch.delenv(ENV_SKILL_ROOTS, raising=False)
+    monkeypatch.setattr(Path, "home", lambda: fake_home)
+
+    catalog = inspect_companion_skills(manifest_path=MANIFEST_PATH)
+    assert catalog["discovery_mode"] == "host_default"
+    assert set(catalog["available_skills"]) == {"keil", "serial"}
+
+
+def test_multi_skill_local_reuse_environment_zero_writes(tmp_path: Path) -> None:
+    """M1 §1.3 & R5：本机多 Skill 环境真实复用只读脚本，缺插件时显式跳过而非伪装通过."""
+    plugin_root = Path.home() / ".gemini" / "config" / "plugins"
+    emb_skills = plugin_root / "codex-embedded-skills" / "skills"
+    eda_skills = plugin_root / "easyeda-agent" / "skills"
+    if not (emb_skills.is_dir() and eda_skills.is_dir()):
+        pytest.skip("本机未检测到 Gemini 嵌入式插件目录；可移植替身覆盖见单测与非 Gemini 宿主用例")
+
+    ws = tmp_path / "ws_multi_skill"
+    _prepare_isolated_workspace(ws)
+    before_ws = _snapshot_tree(ws)
+
+    env = dict(os.environ)
+    env[ENV_SKILL_ROOTS] = os.pathsep.join([str(emb_skills), str(eda_skills)])
+
+    tools_out = _run_schfirm(
+        [
+            "tools",
+            "--manifest",
+            str(MANIFEST_PATH),
+            "--discover-workspace",
+            str(ws),
+            "--include-ports",
+        ],
+        cwd=ws,
+        env=env,
+    )
+    assert tools_out["status"] == "PASS"
+    assert tools_out["data"]["catalog"]["available_count"] == 18
+
+    disc = tools_out["data"]["workspace_discovery"]
+    backends = {b["skill"]: b for b in disc["invoked_backends"]}
+    for skill_id in ("workflow", "keil", "gcc", "eide", "serial"):
+        assert backends[skill_id]["backend"] == f"companion_skill:{skill_id}"
+        assert backends[skill_id]["ok"] is True
+
+    assert disc["scanners"]["keil"]["result"]["status"] == "ok"
+    assert disc["scanners"]["keil"]["result"]["details"]["count"] == 1
+    assert "keil" in disc["workflow_plan"]["details"]["build_candidates"]
+
+    assert not (ws / ".embeddedskills").exists()
+    assert _snapshot_tree(ws) == before_ws
+
+
+def test_repo_inputs_untouched_and_no_embeddedskills_created() -> None:
+    """核对仓库根无 .embeddedskills/ 且只读样例输入文件未被修改."""
+    assert not (REPO_ROOT / ".embeddedskills").exists()
+    assert (
+        hashlib.sha256(V7_NETLIST.read_bytes()).hexdigest()
+        == "643ebfab7920eaacc249f20d1d20f70edfbd556c79f5db652843816038feb52f"
+    )
+    balance_zip = (
+        REPO_ROOT / "pid" / "平衡小车资料" / "che_pid" / "che_pid" / "PID_Project_Balance_Car.zip"
+    )
+    assert (
+        hashlib.sha256(balance_zip.read_bytes()).hexdigest()
+        == "ee20020e9f32d62a8d0faf71d1e50781718c1296696f6d8a385923cdaaf48a48"
+    )

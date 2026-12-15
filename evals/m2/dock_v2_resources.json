@@ -1,0 +1,73 @@
+{
+  "schema_version": "schfirm.resource_allocation.v1",
+  "project": "SchFirm Carrier Dock V2 (STM32F103C8T6)",
+  "sources": {
+    "schematic": "hardware/carrier_lqfp48_v2/SchFirm_Carrier_Dock_V2/SchFirm_Carrier_Dock_V2.eprj3",
+    "board_readme": "hardware/carrier_lqfp48_v2/README.md",
+    "firmware_bsp": "firmware/dock_v2_f103/src/bsp_dock_v2.c"
+  },
+  "mcu": "STM32F103C8T6",
+  "peripherals": [
+    {
+      "instance": "USART1",
+      "pins": { "TX": "PA9", "RX": "PA10" },
+      "source_note": "J_UART1.3(PA9)/J_UART1.4(PA10) -> P4.6/P4.7; drv_uart1.c"
+    },
+    {
+      "instance": "SPI1",
+      "pins": { "SCK": "PA5", "MISO": "PA6", "MOSI": "PA7" },
+      "software_cs_pins": { "CS_W25Q64": "PA4" },
+      "source_note": "U2 W25Q64JVSSIQ (C179171) -> P3.9-12, R2 10k pull-up on PA4; drv_spi_w25q64.c"
+    },
+    {
+      "instance": "I2C1",
+      "pins": { "SCL": "PB6", "SDA": "PB7" },
+      "pullup_status": "onboard_4k7_R5_R6",
+      "source_note": "J_SHT30.3(PB6)/J_SHT30.4(PB7) with R5/R6 4.7k onboard pull-ups; drv_i2c_sht30.c"
+    },
+    {
+      "instance": "TIM3",
+      "pins": { "CH3": "PB0" },
+      "source_note": "PB0 -> R10(10k)/C7(100nF) -> JP_PWM_ADC -> PA1; drv_pwm_adc_dma.c"
+    },
+    {
+      "instance": "ADC1",
+      "pins": { "IN0": "PA0", "IN1": "PA1" },
+      "source_note": "PA0 mid-rail divider (R8/R9/C6), PA1 filtered PWM (JP_PWM_ADC); drv_pwm_adc_dma.c"
+    },
+    {
+      "instance": "CAN1",
+      "pins": { "RX": "PB8", "TX": "PB9" },
+      "source_note": "U3 SN65HVD230DR (C12084) via AFIO CAN_REMAP=0b10 (remap1); drv_can1.c"
+    }
+  ],
+  "gpios": [
+    {
+      "name": "I2C_FAULT_INJECT_OD",
+      "pin": "PB12",
+      "source_note": "PB12 -> D1(BAT54WS cathode) -> JP_FAULT -> R7(150R) -> PB7; bsp_dock_v2.c"
+    },
+    {
+      "name": "SWDIO",
+      "pin": "PA13",
+      "source_note": "SWD preserved via AFIO_MAPR_SWJ_CFG_JTAGDISABLE"
+    },
+    {
+      "name": "SWCLK",
+      "pin": "PA14",
+      "source_note": "SWD preserved via AFIO_MAPR_SWJ_CFG_JTAGDISABLE"
+    }
+  ],
+  "dma": [
+    {
+      "request": "ADC1",
+      "enabled": true,
+      "source_note": "DMA1_Channel1 2-channel 16-sample scan; drv_pwm_adc_dma.c"
+    }
+  ],
+  "exti": [],
+  "boot": {
+    "boot0_state": "pulled_down_10k",
+    "source_note": "R_BOOT0 (10k, Convert to PCB=no core-board reference) -> U1.44(BOOT0); verify inserted Blue Pill revision"
+  }
+}

@@ -1,0 +1,19 @@
+# 强制全仓文本文件使用 LF 换行符，严防 Windows CRLF 破坏嘉立创EDA V3 (.eprj3/.esch2/.epcb2) 行尾定界符
+* text=auto eol=lf
+*.eprj3 text eol=lf
+*.esch2 text eol=lf
+*.epcb2 text eol=lf
+*.esym2 text eol=lf
+*.efoo2 text eol=lf
+*.edev2 text eol=lf
+*.epan2 text eol=lf
+*.py text eol=lf
+*.md text eol=lf
+*.json text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf
+*.c text eol=lf
+*.h text eol=lf
+*.s text eol=lf
+*.S text eol=lf
+*.ld text eol=lf
