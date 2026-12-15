@@ -1,9 +1,14 @@
 # 图码直通（SchFirm）
 
-> **基于嘉立创EDA 原理图网表、芯片资料、现有源码与现场观测的嵌入式开发 AI 助手 Skill**  
+> **基于嘉立创EDA 原理图网表、芯片资料、现有源码与现场观测的嵌入式开发 AI 助手 Skill**
+>
 > 参赛话题：`#嘉立创EDA AI生态热身赛`（AI Agent 赛道 · 嵌入式开发 AI 助手方向）
 
 ---
+
+**开发版 0.1.0** · [目标验收表](ACCEPTANCE.md) · [安装与五个案例](#4-公开版安装与复现) · [四次会话补充设计](docs/superpowers/specs/2026-12-15-schfirm-session-review-design.md) · [Gemini 实施计划](docs/superpowers/plans/2026-12-15-schfirm-session-review-implementation-plan.md)
+
+四次 Gemini 4 Neon EH 会话均已完成，工作副本零差异。串口诊断与迁移方案仍有建议风险和证据缺项。以下改进处于设计阶段，尚未实施。实板验证及赛事演示视频待完成。
 
 ## 1. 项目简介
 
@@ -29,25 +34,79 @@
 | 阶段 | 核心范围 | 当前状态 | 已验证入口 / 证据 |
 | :--- | :--- | :--- | :--- |
 | **M0** | 基线盘点、V3 日志归并与信封校验 | ✅ 已完成 | `tests/unit/test_m0_foundation.py` |
-| **M1 + R1–R6** | 最小 Skill、导出网表追踪、18 项 Skill 清单与复用、R1 迁移判据勘误、R2 异常拒绝、R3 后端失败汇总与零 `__pycache__`、R4 内嵌清单 wheel 安装、R5 显式跳过与非 Gemini 宿主、R6 盲测样例去线索 | ✅ 代码与单测/轮子验收完成（四次独立模型会话留待评测环节） | `skills/schfirm/` · `manifest.json` · `evals/m1/` · `tests/unit/test_m1_netlist_and_tools.py` · `tests/integration/test_m1_readonly_packaging.py` |
+| **M1 + R1–R6** | 最小 Skill、导出网表追踪、18 项 Skill 清单与复用、R1 迁移判据勘误、R2 异常拒绝、R3 后端失败汇总与零 `__pycache__`、R4 内嵌清单 wheel 安装、R5 显式跳过与非 Gemini 宿主、R6 盲测样例去线索 | ✅ 代码与单测/轮子验收完成（四次独立会话已执行，严格清单待补验） | `skills/schfirm/` · `manifest.json` · `evals/m1/` · `tests/unit/test_m1_netlist_and_tools.py` · `tests/integration/test_m1_readonly_packaging.py` |
 | **M2（软件/离线层 + 缺陷整改及四轮独立复核修复）** | 原生 `.eprj3`/`.esch2` 无名连通、跨页唯一身份消歧与复合摘要（V7 44 件/172 针零差异、Dock V2 34 件/124 焊盘）、严格整表对比与分时资源冲突校验、V1 执行前核验门禁、Carrier Dock V2 STM32F103 自检固件（编译 0 警告 + 链接 0 警告 + 无 RWX 段 + 宿主机真实 `bsp_dock_v2.c` 时钟回退/反算与 4a–4e 失败注入全过） | ✅ 离线与宿主机桩验收通过（**实板未验证**，待接入硬件） | `src/schfirm/native_sch.py` · `src/schfirm/resource_check.py` · `src/schfirm/skills_bridge.py` · `firmware/dock_v2_f103/` · `evals/m2/remediation_retest_summary.md` · `tests/unit/test_m2_*.py` |
 | **S1 & S2（含 P1-5 / P1-6）** | 平衡车源工程体检（`.map`/`.list`/GCC 诊断 + 宿主机 `clang` 真实 C 编译运行 C1–C5 与两项真实源码变异）、1 ms vs 25.02 ms 共享 I²C 联合时序分析（4 组对照 + 严格日志校验与双年龄桶隔离统计） | ✅ 离线分析与真实 C 回放通过（TP3 实板未验证，待 S3） | `src/schfirm/timing.py` · `evals/m2/s1_balance_car_audit.md` · `evals/m2/s2_balance_car_timing_report.md` · `tests/unit/test_m2_s1_s2_analysis.py` |
 | **M3–M6** | 未知故障诊断与 I²C 实测恢复、三份 SPL 双目标迁移、V7 HAL 双目标与仪器实测、发布包冻结与多模型对照评测 | ⏳ 计划中 | 见主计划 §§4–7 与补充计划 S3–S6 |
 
 ---
 
-## 4. 快速开始（已验证命令）
+## 4. 公开版安装与复现
+
+### 安装
+
+安装 Git、Python 3.11 或更高版本和 [uv](https://docs.astral.sh/uv/)。以下命令在 PowerShell 运行。首次同步需要访问 Python 包源。五个离线案例可使用同一份安装，无需设备、厂商 SDK、模型账号或额外 Skill。
 
 ```powershell
-# 运行全部 72 项单元与集成测试（原 43 项 + 四轮独立复核新增 29 项）及 Ruff 静态检查
-uv run pytest -v -ra
-uv run ruff check --no-cache src tests
+git clone https://github.com/AAAclc/SchFirm.git
+Set-Location SchFirm
+uv sync --frozen
+uv run --frozen schfirm --help
+```
 
-# 原生 .eprj3 与导出 V7-sch.json 逐针零差异核对（44 件 / 172 针）
-uv run schfirm read-netlist hardware/PID_Balance_Car_3MCU_V7/PID_Balance_Car_3MCU_V7.eprj3 --compare hardware/PID_Balance_Car_3MCU_V7/验收/V7-sch.json
+### 用 AI 体验 SchFirm
 
-# 读取 Carrier Dock V2 原生工程（34 PCB 器件 / 124 焊盘）
-uv run schfirm read-netlist hardware/carrier_lqfp48_v2/SchFirm_Carrier_Dock_V2/SchFirm_Carrier_Dock_V2.eprj3 --pcb-only --summary-only
+把 [SKILL.md](skills/schfirm/SKILL.md) 和同目录 references 一起提供给支持本地工具的宿主。也可以在仓库根目录直接指定入口。模型负责判断，CLI 提取工程事实。下面是公开试用题，和依赖外部固件的四次验收分开统计。
+
+已有 Antigravity CLI 并登录、可访问该型号时可运行下例。使用模型服务会向所选服务发送本题和模型读取的材料，建议仅在公开仓库的干净副本中运行。CLI 版本 1.5.29，Google Gemini 4 Neon EH（XHigh），选择器 `gemini-4-neon-xhigh`。
+
+```powershell
+uv run --frozen agy --model gemini-4-neon-xhigh --mode auto --print "先读 skills/schfirm/SKILL.md。只读分析 hardware/PID_Balance_Car_3MCU_V7/验收/V7-sch.json 和 evals/m1/fixtures/swapped_v7_netlist.json，分别追踪 J6.3。指出连接变化和证据，哪些固件行为仍无法确定？只读本题文件，不写入、不构建、不操作硬件。"
+```
+
+预期回答区分案例 1 和 5 的实际对端，并说明仅凭网表无法证明实烧固件的初始化和发送行为。此公开试用题提供复现方法，未作为第五次独立模型实测计入。
+
+### 五个可运行案例
+
+在仓库根目录执行。标准输出为 JSON，五例均预期退出码 0、顶层 `status` 为 `PASS`。按下表复核数据字段，不能只看退出码。
+
+```powershell
+# 1. 追踪原始 J6.3
+uv run --frozen schfirm read-netlist hardware/PID_Balance_Car_3MCU_V7/验收/V7-sch.json --endpoint J6.3
+
+# 2. 比较原生原理图与导出网表
+uv run --frozen schfirm read-netlist hardware/PID_Balance_Car_3MCU_V7/PID_Balance_Car_3MCU_V7.eprj3 --compare hardware/PID_Balance_Car_3MCU_V7/验收/V7-sch.json
+
+# 3. 仅统计 Dock V2 的 PCB
+uv run --frozen schfirm read-netlist hardware/carrier_lqfp48_v2/SchFirm_Carrier_Dock_V2/SchFirm_Carrier_Dock_V2.eprj3 --pcb-only --summary-only
+
+# 4. 核对 Dock V2 资源分配
+uv run --frozen schfirm check-resources evals/m2/dock_v2_resources.json
+
+# 5. 只改线、保留位号，复查同一针脚
+uv run --frozen schfirm read-netlist evals/m1/fixtures/swapped_v7_netlist.json --endpoint J6.3
+```
+
+| 案例 | 预期结果 |
+| --- | --- |
+| 1 | `data.query_result.pin.net` 为 `Trig_RX_SCL`，对端 J5.3、U1.6（A9） |
+| 2 | `data.comparison.zero_diff` 为 true，`matched_pin_count` 为 172 |
+| 3 | `data.summary.component_count` 为 34，`pin_count` 为 124 |
+| 4 | `data.verified_profile` 为 true，`conflict_count` 和 `unknown_count` 均为 0 |
+| 5 | 同一针脚变为 `bluetooth_rx`，对端只有 U1.35（B10）。若仍返回案例 1 的对端，判为失败 |
+
+### 开发者复测
+
+```powershell
+uv run --frozen pytest -ra -k "not test_s1_archive_map_and_list_separate_active_vs_discarded and not test_s1_arm_gcc_syntax_check_with_subdir_mk_flags and not test_s1_real_c_compilation_replay_and_source_mutations and not test_repo_inputs_untouched_and_no_embeddedskills_created"
+uv run --frozen ruff check --no-cache src tests
+```
+
+本次 Windows 环境实测 68 项通过、4 项未选，Ruff 通过。部分扩展检查依赖本地工具及配套 Skill，换机时请查看跳过原因。完整 72 项测试还需要另行取得有权使用的 `pid/平衡小车资料/che_pid/che_pid/PID_Project_Balance_Car.zip`，其 SHA-256 应为 `ee20020e9f32d62a8d0faf71d1e50781718c1296696f6d8a385923cdaaf48a48`。准备好归档和编译器后运行 `uv run --frozen pytest -ra`。本仓库不分发该归档，早期文档中的 pid 路径和未随附的历史板卡资料只作为来源记录。核心软件按 [MIT](LICENSE) 发布，外部依赖与配套 Skill 见[第三方说明](THIRD_PARTY_NOTICES.md)。
+
+### 可选环境与固件检查
+
+```powershell
 
 # 只读盘点 18 项配套 Skill 与本机环境
 uv run schfirm doctor --task schematic

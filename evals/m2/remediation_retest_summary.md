@@ -1,5 +1,7 @@
 # M2 缺陷整改与关联补验复测汇总（P0-1..4 / P1-5..6 / V1 / V2）
 
+> **后续进展**　下文“待执行”的四次自然语言会话已于 2026-12-15 完成，原记录按当时状态保留。[会话验收补充设计](../../docs/superpowers/specs/2026-12-15-schfirm-session-review-design.md)列出残余问题。实板状态未变。
+
 - **对应清单**：`docs/superpowers/plans/2026-12-15-schfirm-m2-defect-remediation-and-retest-plan.md`
 - **复测日期**：2026-12-15
 - **测试环境**：Windows (PowerShell 5.1)、Python 3.12.15 (`uv`)、`arm-none-eabi-gcc 13.3.1`、`cmake 3.28.1`、`ninja 1.11.1`、宿主机 `clang 22.1.8` (`llvm-mingw`)、`STM32Cube_FW_F1_V1.8.7`

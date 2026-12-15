@@ -89,7 +89,7 @@ uv build --wheel --out-dir dist
 - [x] **R4**　在新环境安装 wheel 并从不含 manifest.json 的中文空格路径启动，分别运行 read-netlist、tools、doctor 和显式清单对照。确认导入文件来自安装目录。给包携带可发现的默认资源或明确声明外置清单及缺失时的降级方式。不要默认把用户项目中的同名 JSON 当作受信清单。（已通过 `pyproject.toml` 内嵌 `schfirm/bundled_manifest.json` 并在干净 venv 中文空格目录复测通过）
 - [x] **R5**　没有指定的本机插件时显示跳过及原因，同时保留可移植的替身测试。用实际解析到的 Skill 根目录补测非 Gemini 宿主。将“恰好两份参考页”改成验证必需页面、链接有效性和按需可达性。新增一份已引用专题页不应破坏测试。（见 `tests/integration/test_m1_readonly_packaging.py`）
 - [x] **R6**　保留现有样例用于回归。独立准备盲测副本，清查组件、designRule.netRule、名称、描述和附件中的旧答案线索。分别测试改名不改线与改线不改名。只给被测模型最少输入，隔离答案、历史报告、源码测试断言与两份含答案的设计文档。（已清理 `renamed_v7_netlist.json` 并新增 `blind_renamed_v7_netlist.json` 与 `swapped_v7_netlist.json`）
-- [ ] 在只有核心能力和具有配套工具的两种环境，各执行一次“只查串口”和一次“只出迁移方案”，共四次独立会话。记录实际输入、回答、动作、证据位置和工作区差异。至少有一组在没有配套 Skill 的干净环境中完成。
+- [x] 在只有核心能力和具有配套工具的两种环境，各执行一次“只查串口”和一次“只出迁移方案”，共四次独立会话。记录实际输入、回答、动作、证据位置和工作区差异。至少有一组在没有配套 Skill 的干净环境中完成。2026-12-15 已完成四次执行，严格清单仍有缺项，见[复核结果](../specs/2026-12-15-schfirm-session-review-design.md)及[后续计划](2026-12-15-schfirm-session-review-implementation-plan.md)。
 
 **验收**　安装后可用范围与文档一致，环境缺项不会被计作通过。四次咨询满足相同权限边界，分析与规划回答各自覆盖用户目标。模型评测与命令行集成测试分别报告。
 
