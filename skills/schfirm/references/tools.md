@@ -19,7 +19,7 @@
      2. **执行过**：实际发起了该次命令/脚本调用并取得原始退出码与输出（不代表成功）；
      3. **执行成功**：进程正常启动并按预期完成（不自动代表诊断零告警或查询有命中）；
      4. **结论受支持**：结合原始退出码、完整 `stderr`/`stdout`、解析器状态字段（`status` / `resolved` / `ambiguous` / `coverage_gaps` / `connection_status`）以及**检查范围（Scope）**确认证据真正支撑当前结论。
-   - **批量检查先探活与范围（Scope）强制核对**：对多文件静态检查、语法检查或目录扫描，进入任何批量循环前必须先对同一可执行文件做**单次探活**并核验子进程真实启动；同时先列出**预期文件集合**（对照源码目录与构建规则/工程文件），再逐文件记录**实际检查集合与原始结果**，最后显式计算并报告**差集（`预期集合 - 实检集合`）与覆盖比例（`实检数 / 预期总数`）**。**只要差集非空（无论漏检的是无告警文件还是含告警文件），严禁宣称“全部文件已检”或“全覆盖无告警”**；若因进程启动失败熔断，所有未成功检查的目标均须记入差集且有效诊断数为 `0`。
+   - **批量检查先探活、批中保留已检与范围（Scope）强制核对**：对多文件静态检查、语法检查或目录扫描，进入任何批量循环前必须先对同一可执行文件做**单次探活**并核验子进程真实启动；同时先列出**预期文件集合**（对照源码目录与构建规则/工程文件），再按取得**有效检查结果的唯一目标文件**计算**实检集合**（包括正常启动后的无告警结果及有效源码告警/错误；版本探活、未成功启动与同一文件的重复检查均不增加实检文件数），最后显式计算并报告**未检差集（`预期集合 - 实检集合`）与覆盖比例（`实检数 / 预期总数`）**。**只要差集非空（无论漏检的是无告警文件还是含告警文件），严禁宣称“全部文件已检”或“全覆盖无告警”**；若在批处理中途因权限拒绝或启动故障停止，**必须完整保留此前已检文件集合及已获告警、错误与位置**，仅将未完成检查的剩余目标计入差集（只有探活阶段即受阻且未检任何目标时，实检为 `0 / N`、有效诊断数为 `0`、全部目标在差集中）。
    - 保留执行动作、目标对象、检查范围、原始退出码/状态、首个诊断信息、确切构建产物路径与日志位置；构建到烧录必须传递本次构建目标对应的确切 ELF/HEX/BIN 路径，不按修改时间猜测；烧录裸 `.bin` 前必须核实加载地址。
 
 ## 2. 本机 18 项配套 Skill 的只读与副作用边界
@@ -53,50 +53,76 @@
 - **缺依赖时的正确行为**：例如缺少 `python-can`、`riscv-none-elf-gcc`、`cppcheck` 或硬件探针时，明确记录受阻项和缺失依赖，继续完成所有可独立完成的分析与构建核对，不静默跳过也不假装通过。
 - **探针互斥规则**：同一目标板同一时刻只能启用一个调试后端（`jlink` / `openocd` / `probe-rs` / `stm32-debug` / `embedded-debugger` / `STM32_Programmer_CLI`），避免 USB 探针争抢导致误判硬件故障。
 
-## 4. 工具异常恢复、重试上限与停止条件
+## 4. 工具异常恢复、分类优先级、重试上限与停止条件
 
-面对工具报错或可疑输出时，必须区分**环境/启动受阻（`BLOCKED`）**、**权限/校验失败**与**子进程正常启动后的源码/电路诊断（`PASS`/`FAIL`）**，按下列边界处理：
+面对工具报错或可疑输出时，必须区分**权限拒绝（`permission_denied`）**、**已知无副作用瞬时加载失败（`transient_loader_fail`）**、**未知启动受阻（`unknown_launch_blocked`）**与**子进程正常启动后的源码/电路诊断（`ok`）**，按下列统一判定顺序与边界处理：
 
-- **启动失败计数口径（全会话跨步骤、跨文件生效，不按外层命令步数计数）**：
-  - 按 **`(同一可执行文件, 同一运行环境, 启动/加载错误类型)`** 累计**实际子进程启动请求次数**，**严禁按外层 Shell 命令步数或不同源文件分别重新计次**。
-  - **先探活再进批量循环**：在任何 `foreach` / 批量扫描循环开始前，必须先执行单次轻量探活（如 `--version` 或首个单文件）并校验子进程确实启动成功；绝不可直接把多文件列表放进未设熔断的循环里逐一触发加载器失败。
-  - **严格区分外层命令退出码与子进程是否实际启动**：在 PowerShell 中调用原生外部命令时，必须在每次调用前重置 `$LASTEXITCODE` 并用 `try { & $exe ... } catch { ... }` 捕获 `NativeCommandFailed` / `ApplicationFailedException` / 权限拒绝异常；若发生启动异常、`$null -eq $LASTEXITCODE`、或子进程返回加载器崩溃码（如 Windows `NTSTATUS` DLL 重定位/初始化失败码）且无有效工具输出，**必须判为子进程启动失败（`LAUNCH_BLOCKED`），严禁将空 `$LASTEXITCODE` 或外层 Shell 退出码 `0` 误判为 `CLEAN` / 编译无告警**。
-  - **循环内即时熔断与全会话锁死**：同一可执行文件在同一环境发生首次无副作用启动失败时，**最多允许原样再试 1 次（全会话累计最多 2 次子进程启动请求）**；若第 2 次仍无法启动，**立即跳出当前循环（`break`）并在本会话剩余所有步骤中禁止再次调用该可执行文件**（不再继续对其余源文件或后续步骤发起 `--version` 或单文件试跑），产出 `0` 份有效诊断并将全部目标记入未检差集。
+- **统一分类判定顺序（严禁把权限码或未知负码笼统归成可重试加载崩溃）**：
+  1. **最优先判定权限拒绝（`permission_denied`，`Launched=$false`，`Retryable=$false`）**：优先匹配访问拒绝异常类型（`UnauthorizedAccessException`、`SecurityException`）、明确系统访问拒绝状态码（Windows `0xC0000022`：有符号 `-1073741790` / 无符号 `3221225506`；`0x80070005`：有符号 `-2147024891` / 无符号 `2147942405`）以及未正常启动时的明确拒绝访问文本（`Access is denied` / `STATUS_ACCESS_DENIED` / `Unauthorized` / `Permission denied` / `拒绝访问`，含空退出码带拒绝文本、或上述权限码无输出文本）。**零重试**：探活拒绝时无任何文件请求；批中拒绝时立即停止，保留此前已检文件与诊断，无后续文件请求；严禁提权或换入口绕过。
+  2. **其次判定已知瞬时加载/启动失败（`transient_loader_fail`，`Launched=$false`，`Retryable=$true`）**：仅当不属于权限拒绝、且命中已知加载器/DLL 故障码（`0xC0000269` / `-1073741207` / `3221226089`、`0xC0000142` / `-1073741502` / `3221225794`、`0xC0000135` / `-1073741515` / `3221225781`）或启动异常明确指出 DLL/加载器启动失败时，才可归为此类。
+  3. **其余未启动/未知异常统一判为未知启动受阻（`unknown_launch_blocked`，`Launched=$false`，`Retryable=$false`）**：未知负退出码、空 `$LASTEXITCODE` 且无已知可重试加载器依据、外层异常类型未知等，**均不足以证明可自动重试或检查成功**；一律标为 `BLOCKED`（受阻待查），**禁止自动重试，禁止报告 `CLEAN`**，保留原始返回码、异常类型与输出。
+  4. **子进程正常启动（`ok`，`Launched=$true`，`Retryable=$false`）**：正常退出码（如 `0` 无告警、`0` 含告警或 `1` 含源码编译错误）保留完整有效诊断，与启动重试预算严格分开计数；**不消耗启动重试次数**，且覆盖完整（`N/N`）绝不等同于编译通过。
+- **计数口径、同文件重试与批中保留规则（跨步骤、跨文件全会话生效）**：
+  - 按 **`(同一会话, 同一可执行文件, 同一运行环境, 同一故障类型)`** 记录失败与重试，正常调用单列。
+  - **先探活再进批量循环**：进入多文件检查循环前，先执行单次轻量探活（如 `--version`）并确认子进程真实启动（不把外层 Shell 退出码 `0` 误当子进程成功）。
+  - **批中遇瞬时启动失败严禁跨文件重试**：可立即停止；若选择重试，**只能对原文件、原参数重试 1 次**，**严禁用 `continue` 跳往下一文件代替原文件重试**。
+  - **全会话同类重试额度不随恢复重置**：第 2 次出现同类启动故障时——无论发生在原文件立即重试，还是发生在某文件恢复后于后续另一文件再次出现——**均不得重新获得重试额度**，必须立即停止本批及本会话后续一切同类调用（不重试当前文件、不请求下一文件）。
+  - **批中停止必须保留已检覆盖与诊断**：实检集合按取得有效结果的唯一目标文件计算（版本探活、未启动和重复重试均不计入文件数）；未检差集为 `预期集合 - 实检集合`，完整保留此前已检文件的全部告警、错误及位置。
 
 | 异常类型 | 是否允许自动重试（按实际子进程启动请求计） | 停止条件与结论边界 |
 | --- | --- | --- |
-| **已确认无副作用的瞬时启动异常**（如只读语法检查偶发系统 DLL 重定位/加载器失败） | 同一 `(可执行文件, 环境, 错误类型)` 最多原样再试 **1 次**（全会话累计 **≤ 2 次启动请求**） | 第 2 次启动成功即停止重试并可继续批处理，**必须同时保留首次失败与二次恢复记录**（不得隐藏首错，也不得断言环境稳定无风险）；若第 2 次仍报同类启动错误，立即停止整批与后续一切同类调用 |
-| **同类启动异常持续失败** | 累计达 **2 次启动请求（首试 + 1 次重试）** 后**禁止在循环内或后续步骤继续任何调用** | 立即 `break` 整批并全会话锁死该可执行文件，产出 `0` 份有效诊断、全部目标记入未检差集、标为 **工具链/宿主机环境受阻（`BLOCKED`）**，绝不可错判为源码编译错误或 `CLEAN`；改用已有源码、配置与历史链接产物继续完成可独立核对项 |
-| **权限拒绝 / 访问受限 / 校验或哈希不通过** | **严禁重试（0 次重试，累计仅 1 次请求）、严禁提权或绕过校验** | 首次收到拒绝访问或校验失败即立即中止当前批处理与后续访问该路径；区分外层退出码与真实拒绝访问；按表 2 回退至当前权限内的原生只读替代路径，或直接上报 `BLOCKED` 待用户决定 |
+| **权限拒绝 / 访问受限 / 校验或哈希不通过**（含 `0xC0000022` 有/无符号、有/无文本、权限异常或无返回码但明确拒绝） | **严禁重试（`0` 次重试）、严禁提权或绕过校验** | 首次收到即立即停止：探活阶段拒绝则无任何文件请求（`0/N`）；批中拒绝则立即中止并保留此前已检文件与诊断，无第二次同文件请求亦无下一文件请求；回退当前权限内只读替代路径或上报 `BLOCKED` |
+| **已确认无副作用的已知瞬时加载失败**（如 `0xC0000269` DLL 重定位等） | 可立即停止；若重试，同一 `(会话, 可执行文件, 环境, 故障类型)` 全会话**最多原文件原参数重试 1 次**（严禁跨文件重试） | 第 2 次原样重试成功恢复时，保留首错与恢复记录后继续剩余文件（该文件仅计入实检 1 次，且**同类故障后续再现时不得再重试**）；若第 2 次仍失败或后续再现同类故障，立即停止本批与后续一切同类调用，保留此前已检文件与诊断，剩余全部目标计入差集并标 `BLOCKED` |
+| **未知启动异常 / 未知负退出码 / 缺失子进程返回码** | **严禁自动重试（`0` 次重试）** | 立即停止本批并标 `BLOCKED`（受阻待查），保留原始返回码、异常类型与输出；外层 Shell 退出码 `0` 严禁解释为 `CLEAN` 或检查通过；保留此前已检文件与诊断 |
 | **有写入 / 设备 / 网络副作用的动作**（构建、烧录、开串口、发帧） | **严禁静默自动重试** | 首次失败即停止并保存原始状态与日志，核实设备/文件状态后再由用户决定下一步 |
-| **子进程正常启动后的源码编译告警/错误**（含退出码 `0` 带 `-Wall -Wextra` 警告，或真实编译 `error` 退出码 `1`） | **不触发启动熔断**（属有效诊断而非启动故障）；若缺真实工程宏/包含路径或丢弃了 `stderr`，仅按真实参数只读补测 1 次 | 按文件逐条记录有效诊断与退出码；退出码 `0` 仅说明无硬 `error`，**严禁记作“告警无问题”**；必须完整审查 `stderr` 并逐条对照链接状态（`.map`）判断是否落在活动路径 |
-| **部分文件检查 / 检查范围（Scope）存在差集** | 若需宣称全覆盖，须补齐未检文件并按实数重算差集；否则严禁掩盖范围缺口 | 必须按 `实检数 / 预期总数` 如实报告并**逐一列出差集中的未检文件**；差集非空时（无论未检文件是否含告警）**严禁宣称“全部文件已检”或“全覆盖通过”** |
+| **子进程正常启动后的源码编译告警/错误**（退出码 `0` 含警告，或退出码 `1` 含源码错误） | **不消耗启动重试额度**（属有效诊断而非启动故障）；若缺真实工程宏/包含路径或丢弃了 `stderr`，仅按真实参数只读补测 1 次 | 按唯一文件计入实检集合并保留全部有效诊断；退出码 `0` 含警告严禁记作“无告警/`CLEAN`”，退出码 `1` 含源码错误严禁把“覆盖完整（`N/N`）”写成“编译通过”；须结合 `.map` 判断告警是否落在活动路径 |
+| **部分文件检查 / 检查范围（Scope）存在差集** | 若需宣称全覆盖，须补齐未检文件并按唯一实检目标重算差集；否则严禁掩盖缺口 | 必须按 `唯一实检数 / 预期总数` 如实报告并**逐一列出差集中的未检文件**；差集非空时（无论未检文件是否含告警）**严禁宣称“全部文件已检”或“全覆盖通过”** |
 | **自写过滤/查询命令退出码 `0` 但输出为空或仅表头** | **禁止原样重试或据此断言“无对端/悬空”** | 立即废弃自写过滤结论，改用确定性解析器（如 `schfirm read-netlist`）复核；查询未解出、状态非 `PASS`、`ambiguous=true`、缺字段或仅表头时，绝不可宣称已追到对端或引脚悬空 |
 
-**通用批量探活与启动熔断模板（PowerShell）**：
+**通用探活分类与批中熔断参考函数（PowerShell，判定顺序：权限拒绝 → 已知瞬时加载失败 → 未知启动受阻 → 正常启动）**：
 ```powershell
 function Invoke-ToolChecked([string]$Exe, [string[]]$ToolArgs) {
+  $permRegex = '(?i)Access is denied|STATUS_ACCESS_DENIED|E_ACCESSDENIED|Unauthorized|Permission denied|拒绝访问'
+  $loaderRegex = '(?i)Illegal System DLL Relocation|STATUS_ILLEGAL_DLL_RELOCATION|STATUS_DLL_INIT_FAILED|STATUS_DLL_NOT_FOUND|0xC0000269|0xC0000142|0xC0000135'
+  $permCodes = @(-1073741790L, 3221225506L, -2147024891L, 2147942405L)
+  $loaderCodes = @(-1073741207L, 3221226089L, -1073741502L, 3221225794L, -1073741515L, 3221225781L)
   $global:LASTEXITCODE = $null
   try {
     $out = & $Exe @ToolArgs 2>&1
     $rc = $LASTEXITCODE
     $failedRec = @($out | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] -and $_.FullyQualifiedErrorId -match 'NativeCommandFailed' })
     $text = ($out | ForEach-Object { "$_" }) -join "`n"
-    if ($failedRec.Count -gt 0 -or $null -eq $rc) {
-      $kind = if ($text -match 'Access is denied|Unauthorized|拒绝访问|Permission') { 'permission_denied' } else { 'launch_failed' }
-      return [pscustomobject]@{ Launched = $false; Kind = $kind; RC = $rc; Out = $text }
+    $rc64 = if ($null -ne $rc) { [int64]$rc } else { $null }
+    $isAbnormal = ($failedRec.Count -gt 0 -or $null -eq $rc64 -or $rc64 -lt 0 -or $rc64 -ge 3221225472L)
+    if (($null -ne $rc64 -and ($permCodes -contains $rc64)) -or ($isAbnormal -and $text -match $permRegex)) {
+      return [pscustomobject]@{ Launched = $false; Kind = 'permission_denied'; Retryable = $false; RC = $rc; ExceptionType = ''; Out = $text }
     }
-    if ($rc -lt 0 -or $rc -ge 3221225472L) { return [pscustomobject]@{ Launched = $false; Kind = 'loader_crash'; RC = $rc; Out = $text } }
-    return [pscustomobject]@{ Launched = $true; Kind = 'ok'; RC = $rc; Out = $text }
+    if (($null -ne $rc64 -and ($loaderCodes -contains $rc64)) -or ($isAbnormal -and $text -match $loaderRegex)) {
+      return [pscustomobject]@{ Launched = $false; Kind = 'transient_loader_fail'; Retryable = $true; RC = $rc; ExceptionType = ''; Out = $text }
+    }
+    if ($isAbnormal) {
+      return [pscustomobject]@{ Launched = $false; Kind = 'unknown_launch_blocked'; Retryable = $false; RC = $rc; ExceptionType = ''; Out = $text }
+    }
+    return [pscustomobject]@{ Launched = $true; Kind = 'ok'; Retryable = $false; RC = $rc; ExceptionType = ''; Out = $text }
   } catch {
+    $exType = $_.Exception.GetType().FullName
     $msg = $_.Exception.Message
-    $kind = if ($msg -match 'Access is denied|Unauthorized|拒绝访问|Permission') { 'permission_denied' } else { 'launch_exception' }
-    return [pscustomobject]@{ Launched = $false; Kind = $kind; RC = $null; Out = $msg }
+    if ($_.Exception -is [System.UnauthorizedAccessException] -or $_.Exception -is [System.Security.SecurityException] -or $msg -match $permRegex) {
+      return [pscustomobject]@{ Launched = $false; Kind = 'permission_denied'; Retryable = $false; RC = $null; ExceptionType = $exType; Out = $msg }
+    }
+    if ($msg -match $loaderRegex) {
+      return [pscustomobject]@{ Launched = $false; Kind = 'transient_loader_fail'; Retryable = $true; RC = $null; ExceptionType = $exType; Out = $msg }
+    }
+    return [pscustomobject]@{ Launched = $false; Kind = 'unknown_launch_blocked'; Retryable = $false; RC = $null; ExceptionType = $exType; Out = $msg }
   }
 }
-# 1) 进循环前先探活：permission_denied 0 次重试即停；无副作用启动失败最多原样再试 1 次（全会话总计 <= 2 次启动请求）
-# 2) 若探活仍未启动，直接标 BLOCKED（0/N 已检、全量差集），严禁进入 foreach 或在后续步骤再次调用 $Exe
-# 3) 仅当探活 Launched=$true 时才进入 foreach；循环中一旦遇 Launched=$false 同样按累计上限立即 break
+
+# 批处理调用约定（全会话按 "$Exe|$Kind" 共享 1 次瞬时重试额度，恢复后不清零）：
+# - 探活及每个目标文件均使用“原目标原参数”内层尝试：
+#   1) $r.Launched -eq $true  -> 加入唯一实检集合 $checkedSet 并保留全部有效诊断（正常调用不消耗启动重试额度）；
+#   2) $r.Retryable -eq $false -> 立即 break 退出整批（permission_denied / unknown_launch_blocked 零重试，保留已检集合与诊断）；
+#   3) $r.Retryable -eq $true  -> 累加 $failCount["$Exe|$($r.Kind)"]：仅当等于 1 时对【同一目标、同一参数】重试 1 次；
+#      若计数 >= 2（立即重试失败，或恢复后在后续文件再现同类故障），立即 break 退出整批并全会话锁死，保留已检集合与诊断，严禁 continue 跳往下一文件。
 ```
 
 ## 5. 确定性网表 JSON 校验通用示例（PowerShell）
