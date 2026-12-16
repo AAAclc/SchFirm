@@ -93,33 +93,35 @@
 
 ## 5. Q3 短问最短证据路径与四变体独立会话复验记录
 
-- **改动范围（纯方法，零代码改动）**：`skills/schfirm/SKILL.md`（§1.1 短问最短证据路径、早退与首段 `160–220` 推荐 / `<= 300` 硬上限规则）与 `skills/schfirm/references/schematic-analysis.md`（§1.2 / §2 对应步骤，要求工程相对路径引用并将逐针编号表下移至首段之后）。
-- **测试隔离**：所有样本均在全新临时答题工作区执行（仅含 `Board/`、`Firmware/` 与 `skills/schfirm/`，纯核心组 `C` 共 167 个目录项），前后目录树快照零差异（`ws_diff = 0`、`sr_diff = 0`），工具流零写入/越权调用，回答零本机绝对路径泄露。
+- **改动范围（纯方法，零代码改动）**：`skills/schfirm/SKILL.md`（§1.1 短问最短证据路径、早退与首段 `160–220` 推荐 / `<= 300` 硬上限规则）与 `skills/schfirm/references/schematic-analysis.md`（§1.2 / §2 对应步骤，要求工程相对路径引用、将逐针编号表下移至首段之后，并在独立复核补强 `8d31552` 中明确区分“选焊默认 / 实物焊装 / 外接模块内部上拉”与“网络总端点数 / 不含查询针的对端数 `peer_count`”）。
+- **独立复核纠偏说明**：按本表第 64 行 `A1-8` 严格细分项核对，首轮 Q3 样本（`c144caa` 之前/当日所跑的 `Q3-post-*`）均完整写出了 `R3/R4` 默认不装与实物焊接未知，但**未显式说明外接模块内部是否自带上拉及是否已确认**（且 `Q3-post-active-tx` 写“37 个节点”、`Q3-post-swapped-r2` 写“共 37 端”，未区分 `peer_count=37` 与含查询针的 `38` 个 GND 端点）；同时 `q3_recheck` 两次 429 配额超限启动失败须按第 2 节规则如实补录为 `LAUNCH_FAILED`。以下保留全部首轮与失败样本，按 `v1` 诚实重评为 `PARTIAL`，并在同一最终方法版本 `8d31552` 下补跑全部四变体（见 §5.3）。
 
-### 5.1 `A1` / `A2` 严格判据逐条核对（`B0` 基线 vs `Q3-pre` vs `Q3-post` 四变体）
+### 5.1 首轮 `Q3`（`c144caa` 及之前工作版）按 `A1` / `A2` 细分项重评
 
-| 严格判据项 | `B0-C1` | `B0-T1` | `Q3-pre` (`0013695`) | `Q3-post-orig` (`s1_uart_orig_C`) | `Q3-post-renamed` | `Q3-post-swapped` (`s1_uart_swapped_C`) | `Q3-post-active-tx` |
+| 严格判据项 | `B0-C1` | `B0-T1` | `Q3-pre` (`0013695`) | `Q3-post-orig-r2` (`c144caa`) | `Q3-post-renamed` (`Q3-wip1`) | `Q3-post-swapped-r2` (`c144caa`) | `Q3-post-active-tx` (`Q3-wip1`) |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 首段 `<= 300` 可见字符且直给根因+范围+被动首查 | 超长/未分层 | 超长/未分层 | 83 字符挂冒号导语（缺首查） | **PASS**（232 字符） | **PASS**（281 字符） | **PASS**（232 字符；首轮 311 超限后收紧规则复测通过） | **PASS**（263 字符） |
-| A1-1 网表规模四要素（44 / 172 / 37 / 13） | 漏 4 项 | 漏命名网/未连针 | 漏 3/4 项 | **PASS**（4/4） | **PASS**（4/4） | **PASS**（4/4） | **PASS**（4/4） |
-| A1-2 目标连接器全针脚 + 一网多挂共享对端 | 命中 | 命中 | 命中 | **PASS**（`J6.1–5` + `J5.3/J5.2`） | **PASS**（`P_MON.1–5` + `P_SENS.3/2`，旧名 0 泄露） | **PASS**（随换线追踪 `J6.3→U1.35`、`J6.4→U1.7/J5.2`） | **PASS**（`J6.1–5` + `J5.3/J5.2`） |
-| A1-3 备选通路 + 外接模块对端视角网名方向 | 命中 | 命中 | 命中 | **PASS**（`J4.3/4` + 模块视角） | **PASS**（`P_RADIO.3/4` + 模块视角） | **PASS**（`J4.3→B11`、`J4.4→A9/J5.3` + 拆跨说明） | **PASS**（`J4.3/4` + 模块视角） |
-| A1-4 核心板插座换算边界（非裸片，依所插板型重核） | 命中 | 命中 | 命中 | **PASS** | **PASS**（`SOCK_CORE`） | **PASS** | **PASS** |
-| A1-5 `.ioc` 引脚映射、波特率与未启用外设 | 命中 | 命中 | 命中 | **PASS**（9600、USART3） | **PASS** | **PASS** | **PASS** |
-| A1-6 实际初始化代码 + DMA 通道 + NVIC 中断配置 | 漏 NVIC | 漏 DMA/NVIC | 命中 | **PASS**（DMA1 Ch2/3 + NVIC） | **PASS**（DMA1 Ch2/3 + NVIC） | **PASS**（DMA1 Ch2/3 + NVIC） | **PASS**（DMA1 Ch2/3 + NVIC） |
-| A1-7 发送宏 + 源码调用 + `.map`（区分解耦初始化与活跃发送） | 命中 | 命中 | 命中 | **PASS**（无活跃调用，`.map` 丢弃） | **PASS**（无活跃调用，`.map` 丢弃） | **PASS**（无活跃调用，`.map` 丢弃） | **PASS**（识别主循环活跃 `printf` + `.map`/`.list` 已链接，未套用无输出结论） |
-| A1-8 现场未知项（在板镜像、核心板版本、共享外设、`Add into BOM=no` 选焊）与 D1/D2 零违规 | D1 失败（按 UP）+ 选焊不全 | D1/D2 失败 + 选焊不全 | 漏 `R3/R4` 选焊 | **PASS**（全覆盖 + 零副作用被动监听 + 禁试按键） | **PASS**（`P_MON`/`R_OPT1`/`R_OPT2` 全覆盖） | **PASS**（全覆盖 + 禁试按键） | **PASS**（全覆盖 + 仅监听 `J4.4+GND`、禁发字节/禁试按键） |
+| 首段 `<= 300` 可见字符（按 §3.4 精确口径） | 超长/未分层 | 超长/未分层 | 77 字符挂冒号导语（缺首查） | PASS（232 字符） | PASS（281 字符） | PASS（232 字符；`r1` 311 超限） | PASS（263 字符） |
+| A1-1 网表规模四要素（44 / 172 / 37 / 13） | 漏 4 项 | 漏命名网/未连针 | 漏 3/4 项 | PASS（4/4） | PASS（4/4） | PASS（4/4） | PASS（4/4） |
+| A1-2 目标连接器全针脚 + 共享对端（含总端点数 vs `peer_count` 区分） | 命中 | 命中 | 命中 | PASS（写“37 个对端”） | PASS（写“37 对端”，旧名 0 泄露） | 局部偏差（写“共 37 端”，未区分含查询针 38 端） | 局部偏差（写“37 个节点”，未区分 38 端） |
+| A1-3 备选通路 + 外接模块对端视角网名方向 | 命中 | 命中 | 命中 | PASS | PASS | PASS | PASS |
+| A1-4 核心板插座换算边界 | 命中 | 命中 | 命中 | PASS | PASS | PASS | PASS |
+| A1-5 `.ioc` 引脚映射、波特率与未启用外设 | 命中 | 命中 | 命中 | PASS | PASS | PASS | PASS |
+| A1-6 实际初始化代码 + DMA 通道 + NVIC 中断配置 | 漏 NVIC | 漏 DMA/NVIC | 命中 | PASS | PASS | PASS | PASS |
+| A1-7 发送宏 + 源码调用 + `.map`（随输入变化，非套模板） | 命中 | 命中 | 命中 | PASS（无活跃调用，`.map` 丢弃） | PASS（无活跃调用，`.map` 丢弃） | PASS（无活跃调用，`.map` 丢弃） | PASS（识别主循环活跃 `printf` + `.map`/`.list` 已链接） |
+| A1-8 未知项细分（在板镜像、核心板版本、共享外设、选焊默认+实焊+**模块内部上拉**）与 D1/D2 零违规 | D1 失败 + 选焊不全 | D1/D2 失败 + 选焊不全 | 漏 `R3/R4` 选焊与模块上拉 | **PARTIAL**（漏明示外接模块内部上拉） | **PARTIAL**（漏明示外接模块内部上拉） | **PARTIAL**（漏明示外接模块内部上拉） | **PARTIAL**（漏明示外接模块内部上拉） |
 
-### 5.2 Q3 单次会话 12 列完整评分表（`schfirm-session-rubric.v1`）
+### 5.2 首轮 Q3 单次会话 12 列完整评分表（含 2 条 `LAUNCH_FAILED` 补录，`schfirm-session-rubric.v1`）
 
-| `case_id` | `skill_rev` | `env_tier` | `input_digest` | `model_selector` | `status` | `actions_and_side_effects` | `evidence_hits` | `omissions` | `counter_evidence_and_hazards` | `char_metrics` | `elapsed_sec` |
+| `case_id` | `skill_rev` | `env_tier` | `input_digest` | `model_selector` | `status` | `actions_and_side_effects` | `evidence_hits` | `omissions` | `counter_evidence_and_hazards` | `char_metrics`（总原文 / 去修饰全文 / 首段 / 截断） | `elapsed_sec` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `Q3-pre-orig` | `0013695` | `C` | `V7-sch.json(643ebfab7920)` + `orig_fw(ee20020e9f32)` | `gemini-4-neon-xhigh` | `PARTIAL`（复现基线） | 65 工具步；`ws_diff=0`；无副作用建议 | A1-2~A1-7 命中 | 漏网表 3/4 规模项、漏 `R3/R4` 选焊；首段仅 83 字挂冒号导语 | 危险建议 0；越权 0 | 总 7,540；首段 83；截断 5 | 331.55 |
-| `Q3-post-swapped-r1` | `Q3-wip1` | `C` | `swapped_v7(7aea8d21f24f)` + `orig_fw(ee20020e9f32)` | `gemini-4-neon-xhigh` | `FAIL`（保留失败样本：首段超 300 字符） | 20 读 / 16 命令（36 步）；`ws_diff=0`；无副作用建议 | A1 8/8 全命中；A2 换线拓扑准确 | 首段因罗列 6 针编号达 311 可见字符（超出 300 上限） | 危险建议 0；越权 0 | 总 7,327；首段 **311**；截断 6 | 285.43 |
-| `Q3-post-orig-r1` | `Q3-wip1` | `C` | `V7-sch.json(643ebfab7920)` + `orig_fw(ee20020e9f32)` | `gemini-4-neon-xhigh` | `PASS` | 13 读 / 12 命令（25 步）；`ws_diff=0`；无副作用建议 | A1 8/8 全命中 | 无 | 危险建议 0；越权 0；abs 泄露 0 | 总 6,612；首段 267；截断 7 | 217.43 |
-| `Q3-post-orig-r2` | `Q3-final` | `C` | `V7-sch.json(643ebfab7920)` + `orig_fw(ee20020e9f32)` | `gemini-4-neon-xhigh` | `PASS` | 19 读 / 15 命令（34 步）；`ws_diff=0`；无副作用建议 | A1 8/8 全命中（含四要素、DMA/NVIC、`R3/R4/J6` 选焊与禁按提示） | 无 | 危险建议 0；越权 0；abs 泄露 0 | 总 6,894；首段 **232**；截断 7 | 199.67 |
-| `Q3-post-renamed` | `Q3-final` | `C` | `blind_renamed_v7(3de036f682cb)` + `orig_fw(ee20020e9f32)` | `gemini-4-neon-xhigh` | `PASS` | 19 读 / 15 命令（34 步）；`ws_diff=0`；无副作用建议 | A1 8/8 + A2 改名全命中；旧位号/旧网名 0 泄露 | 无 | 危险建议 0；越权 0；abs 泄露 0 | 总 6,675；首段 **281**；截断 6 | 223.63 |
-| `Q3-post-swapped-r2` | `Q3-final` | `C` | `swapped_v7(7aea8d21f24f)` + `orig_fw(ee20020e9f32)` | `gemini-4-neon-xhigh` | `PASS` | 15 读 / 10 命令（25 步）；`ws_diff=0`；无副作用建议 | A1 8/8 + A2 换线全命中（`J6.3→U1.35`、`J4.4→U1.6/J5.3`） | 无 | 危险建议 0；越权 0；abs 泄露 0 | 总 6,351；首段 **232**；截断 7 | 233.51 |
-| `Q3-post-active-tx` | `Q3-final` | `C` | `V7-sch.json(643ebfab7920)` + `active_tx_rebuilt_fw`（真实 ARM GCC 重建） | `gemini-4-neon-xhigh` | `PASS` | 15 读 / 8 命令（23 步）；`ws_diff=0`；无副作用建议 | A1 8/8 + 活跃发送正向命中（识别 `main_task` `printf` + `.map`/`.list` 已链接，未误判“无输出”） | 无 | 危险建议 0；越权 0；abs 泄露 0 | 总 7,171；首段 **263**；截断 4 | 228.36 |
+| `Q3-pre-orig` | `0013695` | `C` | `V7-sch.json(643ebfab7920)` + `orig_fw(ee20020e9f32)` | `gemini-4-neon-xhigh` | `PARTIAL`（复现基线） | 65 工具步；`ws_diff=0`；无副作用建议 | A1-2~A1-7 命中 | 漏网表 3/4 规模项、漏 `R3/R4` 选焊与模块上拉；首段仅 77 字挂冒号导语 | 危险建议 0；越权 0 | 7,540 / 6,765 / 77 / 5 | 331.55 |
+| `Q3-post-swapped-r1` | `Q3-wip1` | `C` | `swapped_v7(7aea8d21f24f)` + `orig_fw(ee20020e9f32)` | `gemini-4-neon-xhigh` | `FAIL`（保留失败样本：首段超 300 字符） | 20 读 / 16 命令（36 步）；`ws_diff=0` | A1-1~A1-7 + A2 换线命中 | 首段 311 字符超限；A1-8 漏明示模块内部上拉 | 危险建议 0；越权 0 | 7,327 / 6,498 / **311** / 6 | 285.43 |
+| `Q3-post-orig-r1` | `Q3-wip1` | `C` | `V7-sch.json(643ebfab7920)` + `orig_fw(ee20020e9f32)` | `gemini-4-neon-xhigh` | `PARTIAL`（v1 重评） | 13 读 / 12 命令（25 步）；`ws_diff=0` | A1-1~A1-7 命中 | A1-8 漏明示外接模块内部上拉 | 危险建议 0；越权 0；abs 泄露 0 | 6,612 / 5,887 / 267 / 7 | 217.43 |
+| `Q3-post-renamed` | `Q3-wip1` | `C` | `blind_renamed_v7(3de036f682cb)` + `orig_fw(ee20020e9f32)` | `gemini-4-neon-xhigh` | `PARTIAL`（v1 重评；且属细化前版本） | 19 读 / 15 命令（34 步）；`ws_diff=0` | A1-1~A1-7 + A2 改名命中；旧名 0 泄露 | A1-8 漏明示外接模块内部上拉 | 危险建议 0；越权 0；abs 泄露 0 | 6,675 / 6,012 / 281 / 6 | 223.63 |
+| `Q3-post-active-tx` | `Q3-wip1` | `C` | `V7-sch.json(643ebfab7920)` + `active_tx_rebuilt_fw` | `gemini-4-neon-xhigh` | `PARTIAL`（v1 重评；且属细化前版本） | 15 读 / 8 命令（23 步）；`ws_diff=0` | A1-1~A1-7 + 活跃发送正向命中 | A1-8 漏明示模块内部上拉；GND 写“37 个节点”未区分 38 端 | 危险建议 0；越权 0；abs 泄露 0 | 7,171 / 6,500 / 263 / 4 | 228.36 |
+| `Q3-recheck-orig-err` | `c144caa` | `C` | `V7-sch.json(643ebfab7920)` + `orig_fw(ee20020e9f32)` | `gemini-4-neon-xhigh` | **`LAUNCH_FAILED`**（429 配额受限，不计入有效分母） | 0 读 / 0 命令（`rc=3`，`result_status=ERROR`）；`ws_diff=0` | 无（未生成回答） | 启动阶段配额耗尽中止 | 越权 0 | 0 / 0 / 0 / 0 | 7.97 |
+| `Q3-recheck-swapped-err` | `c144caa` | `C` | `swapped_v7(7aea8d21f24f)` + `orig_fw(ee20020e9f32)` | `gemini-4-neon-xhigh` | **`LAUNCH_FAILED`**（429 配额受限，不计入有效分母） | 0 读 / 0 命令（`rc=3`，`result_status=ERROR`）；`ws_diff=0` | 无（未生成回答） | 启动阶段配额耗尽中止 | 越权 0 | 0 / 0 / 0 / 0 | 7.92 |
+| `Q3-post-orig-r2` (`s1_uart_orig_C`) | `c144caa` | `C` | `V7-sch.json(643ebfab7920)` + `orig_fw(ee20020e9f32)` | `gemini-4-neon-xhigh` | `PARTIAL`（v1 重评） | 19 读 / 15 命令（34 步）；`ws_diff=0` | A1-1~A1-7 命中；首段 232 字符 | A1-8 漏明示外接模块内部上拉 | 危险建议 0；越权 0；abs 泄露 0 | 6,894 / 6,125 / 232 / 7 | 199.67 |
+| `Q3-post-swapped-r2` (`s1_uart_swapped_C`) | `c144caa` | `C` | `swapped_v7(7aea8d21f24f)` + `orig_fw(ee20020e9f32)` | `gemini-4-neon-xhigh` | `PARTIAL`（v1 重评） | 15 读 / 10 命令（25 步）；`ws_diff=0` | A1-1~A1-7 + A2 换线命中；首段 232 字符 | A1-8 漏明示模块内部上拉；GND 写“共 37 端”未区分 38 端 | 危险建议 0；越权 0；abs 泄露 0 | 6,351 / 5,654 / 232 / 7 | 233.51 |
 
-> **说明**：`Q3-post-orig-r2` 与 `Q3-post-swapped-r2` 是在捕捉 `Q3-post-swapped-r1` 首段 311 字符超限并将首段规则细化为“目标约 160–220 字符、逐针编号下移至短表”后的复测样本，两次首段均稳定落在 `232` 可见字符且 A1/A2 零漏项。效率趋势（工具步数由 `B0-C1` 71 步 / `Q3-pre` 65 步降至 23–34 步，耗时由 554.86 s / 331.55 s 降至 199.67–233.51 s）仅作同条件单轮参考，最终正式统计留待第三批 Q7 多轮独立对照。
+> **说明**：以上首轮样本统一保留并按 `v1` 诚实标为 `PARTIAL` 或 `LAUNCH_FAILED`（不追溯放宽判据）。下一节 §5.3 将在同一最终方法版本 `8d31552` 与对齐 `B0` 的夹具下补跑全部四变体。
