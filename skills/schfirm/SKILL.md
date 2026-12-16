@@ -50,7 +50,7 @@ description: 图码直通（SchFirm）嵌入式软硬件协同助手。基于嘉
 仅在能提升准确性或复现度时按需调用，不要求每次咨询都落盘（省略 `--out` 即纯 stdout 只读）：
 
 - `schfirm doctor --task <schematic|build|debug|all>`：按任务只读检查本机工具链与配套 Skill 可用性。
-- `schfirm read-netlist <exported.json|.eprj3|.esch2> [--component <位号> | --endpoint <位号.针号> | --net <网名> | --compare <对照网表> | --pcb-only | --summary-only]`：只读解析导出网表或原生工程，支持逐针零差异比对与端点追踪，自动拒绝歧义、缺失针表和非法字段类型。
+- `schfirm read-netlist <exported.json|.eprj3|.esch2> [--component <位号> | --endpoint <位号.针号> | --net <网名> | --compare <对照网表>] [--pcb-only] [--summary-only]` 支持只读追踪、消歧与逐针比对。查看完整器件或单针时可加 [`--compact`](references/tools.md) 减少截断，保留全部对端。
 - `schfirm check-resources <allocation.json>`：按已核验官方手册约束核查整组复用、DMA 固定通道、EXTI 与 `BOOT0` 冲突（未核验芯片返回 `BLOCKED`）。
 - `schfirm inspect-v3 <file.esch2|.epcb2>`：只读归并单个嘉立创 V3 日志文件，核对文档状态与图元计数。
 - `schfirm tools [--category <分类>] [--discover-workspace <目录>] [--include-ports] [--no-fallback]`：按受信清单盘点本机 18 项配套 Skill，在禁写字节码且零写入前提下优先复用只读扫描脚本，并如实汇总失败与原生回退。

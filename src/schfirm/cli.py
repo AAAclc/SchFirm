@@ -10,6 +10,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+from schfirm.compact import compact_component
 from schfirm.envelope import StageStatus, build_envelope, write_stage_artifact
 from schfirm.native_sch import (
     compare_netlists,
@@ -450,6 +451,16 @@ def cmd_read_netlist(args: argparse.Namespace) -> int:
         status = "CONDITIONAL_PASS" if netlist.has_structural_gaps else "PASS"
         data = netlist.to_dict(summary_only=args.summary_only)
 
+    if args.compact and args.component:
+        if status != "PASS":
+            fallback = reason if reason != "ok" else status
+        elif netlist.duplicate_designators:
+            fallback = "duplicate_designators"
+        else:
+            data, fallback = compact_component(data)
+        if fallback:
+            warnings.append(f"compact_fallback: {fallback}")
+
     envelope = build_envelope(
         stage="read_netlist",
         tier="hard_fact",
@@ -459,7 +470,10 @@ def cmd_read_netlist(args: argparse.Namespace) -> int:
     )
     if args.out:
         write_stage_artifact(Path(args.out), envelope)
-    print(json.dumps(envelope, ensure_ascii=False, indent=2))
+    if args.compact:
+        print(json.dumps(envelope, ensure_ascii=False, separators=(",", ":")))
+    else:
+        print(json.dumps(envelope, ensure_ascii=False, indent=2))
     return 0
 
 
@@ -663,6 +677,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="仅保留 Convert to PCB != no 的器件（排除纯原理图参考符号）",
     )
     p_net.add_argument("--summary-only", action="store_true", help="仅输出统计与不确定项摘要")
+    p_net.add_argument(
+        "--compact",
+        action="store_true",
+        help="仅用于 --component（紧凑针脚表）或 --endpoint（原结构单行 JSON）",
+    )
     p_net.add_argument("--out", help="可选落盘 JSON 产物路径")
     p_net.set_defaults(func=cmd_read_netlist)
 
@@ -739,6 +758,10 @@ def main(argv: list[str] | None = None) -> int:
     _configure_utf8_stdio()
     parser = build_parser()
     args = parser.parse_args(argv)
+    if getattr(args, "compact", False):
+        target = args.component or args.endpoint
+        if args.summary_only or not target or not target.strip():
+            parser.error("--compact 仅支持非空 --component 或 --endpoint，不能与 --summary-only 合用")
     return int(args.func(args))
 
 

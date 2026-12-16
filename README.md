@@ -95,6 +95,17 @@ uv run --frozen schfirm read-netlist evals/m1/fixtures/swapped_v7_netlist.json -
 | 4 | `data.verified_profile` 为 true，`conflict_count` 和 `unknown_count` 均为 0 |
 | 5 | 同一针脚变为 `bluetooth_rx`，对端只有 U1.35（B10）。若仍返回案例 1 的对端，判为失败 |
 
+### 可选的紧凑网表
+
+需要一次看全器件连接时，可给器件或端点查询加 `--compact`。
+
+```powershell
+uv run --frozen schfirm read-netlist hardware/PID_Balance_Car_3MCU_V7/验收/V7-sch.json --component J6 --compact
+uv run --frozen schfirm read-netlist hardware/PID_Balance_Car_3MCU_V7/验收/V7-sch.json --endpoint J6.3 --compact
+```
+
+器件查询返回 [`component.v1` 针脚表](skills/schfirm/references/tools.md#compact)，每行保留全部对端。无法安全合并时，`warnings` 中的 `compact_fallback` 说明原因，保留完整原结构。端点查询仅去除 JSON 排版空白。原有脚本可继续使用默认输出。两种查询都可搭配 `--pcb-only`，不能同时请求整网、比较或摘要。显式指定 `--out` 时，文件与标准输出的 JSON 内容一致，文件保留缩进。
+
 ### 开发者复测
 
 ```powershell

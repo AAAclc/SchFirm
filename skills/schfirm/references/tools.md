@@ -125,7 +125,14 @@ function Invoke-ToolChecked([string]$Exe, [string[]]$ToolArgs) {
 #      若计数 >= 2（立即重试失败，或恢复后在后续文件再现同类故障），立即 break 退出整批并全会话锁死，保留已检集合与诊断，严禁 continue 跳往下一文件。
 ```
 
-## 5. 确定性网表 JSON 校验通用示例（PowerShell）
+<a id="compact"></a>
+
+## 5. 读取紧凑网表与校验完整 JSON
+
+看整件可用 `schfirm read-netlist <输入> --component <位号> --compact`，只查一针可用 `--endpoint <位号.针号> --compact`（保留原字段，单行显示）。先核对退出码、`status`、警告、覆盖缺口与 `data.query_result` 的 `resolved`、`ambiguous`。只有唯一解析成功才按下列方式使用。
+
+- 若 `data.compact.layout` 为 `component.v1`，按 `pin_columns` 读 `data.query_result.matches[0].pin_rows`，逐行核对 `peer_count` 等于末列对端条数。每条对端按 `peer_columns` 直接读位号、针号、针名，通过 `components_by_ref[位号]` 和 `component_columns` 核对唯一 ID、BOM 与页码。公共来源见 `peer_net_source`，否则读对端行的来源列。
+- 出现 `compact_fallback` 时保留原结构和诊断。依赖 `pins` 的脚本、旧版本或未知布局均使用不带 `--compact` 的命令。若宿主预览截断，按针核对或完整解析后分段查看，列明仍未核实的部分。
 
 在 Windows PowerShell 中调用 `schfirm read-netlist` 时，先对完整 JSON 信封核验退出码、顶层状态、消歧状态与对端计数，再展示最少必要字段（若 `schfirm` 未直接加入 `PATH`，在受管工程中前置 `uv run --frozen`）：
 
