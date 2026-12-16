@@ -7,6 +7,7 @@ from typing import Any
 _PIN = ("pin_number", "pin_name", "net", "connection_status", "pin_name_status", "net_source")
 _PEER = ("designator", "pin_number", "pin_name")
 _META = ("unique_id", "component_name", "add_into_bom")
+_PS_RESERVED = {"psobject", "psbase", "psadapted", "psextended", "pstypenames"}
 
 
 def compact_component(data: dict[str, Any]) -> tuple[dict[str, Any], str | None]:
@@ -49,6 +50,8 @@ def compact_component(data: dict[str, Any]) -> tuple[dict[str, Any], str | None]
             ref = peer["designator"]
             if not ref or not peer["unique_id"] or spellings.setdefault(ref.casefold(), ref) != ref:
                 return data, "ambiguous_peer"
+            if ref.casefold() in _PS_RESERVED:
+                return data, "reserved_peer_name"
             if ref == component["designator"] and peer["unique_id"] != component["unique_id"]:
                 return data, "ambiguous_peer"
             info = [peer[key] for key in meta]

@@ -671,6 +671,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--compare",
         help="与另一份对照网表（如导出 V7-sch.json）做逐针零差异比对",
     )
+    # Preserve the previously unambiguous argparse prefix shared with --compact.
+    query_group.add_argument("--compa", dest="compare", help=argparse.SUPPRESS)
     p_net.add_argument(
         "--pcb-only",
         action="store_true",

@@ -285,3 +285,19 @@ def test_mixed_sources_and_repeated_peers():
     result, reason = compact_component(data)
     assert reason is None and "peer_net_source" not in result["compact"]
     assert restore_component(result) == data and json.dumps(data) == before
+
+
+def test_legacy_compare_abbreviation():
+    # argparse accepted this unambiguous prefix before --compact was added.
+    rc, expected, _ = invoke("--compare", str(V7))
+    code, actual, _ = invoke("--compa", str(V7))
+    assert (code, payload(actual)) == (rc, payload(expected))
+
+
+@pytest.mark.parametrize("ref", ["PSObject", "psbase", "PSAdapted", "PSExtended", "PSTypeNames"])
+def test_powershell_reserved_peer_fallback(tmp_path, ref):
+    path = make_netlist(tmp_path, {"a": part("A"), "p": part(ref)})
+    rc, expected, _ = invoke("--component", "A", path=path)
+    code, actual, _ = invoke("--compact", "--component", "A", path=path)
+    assert actual["warnings"].pop() == "compact_fallback: reserved_peer_name"
+    assert (code, payload(actual)) == (rc, payload(expected))
