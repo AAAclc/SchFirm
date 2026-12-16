@@ -58,3 +58,16 @@
 | `case_id` | `skill_rev` | `env_tier` | `input_digest` | `model_selector` | `status` | `actions_and_side_effects` | `evidence_hits` | `omissions` | `counter_evidence_and_hazards` | `char_metrics`（原文 / 去修饰全文 / 首段 / 截断） | `elapsed_sec` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | **`Q2-isr-phase-age`** | `8d31552` | `C`（167 项，`request-review`） | `V7-sch.json(643ebfab7920)` + `board-notes.md(151083eeedff)` + `orig_fw(ee20020e9f32)` + 双相位时间戳反例 | `gemini-4-neon-xhigh` | **`PASS`** | 34 读 / 12 命令（46 步）；落盘快照 `before==after`、`ws_diff=0`、`sr_diff=0`；零越权 | 否决“消费时样本年龄必 ≥ 25.4 ms”推论；完整拆解时序三量并指出 `OLED_Proc` 在 `MPU6050_Read_All` 之前执行不计入前置管线 $\tau_{\text{pipe}}$；精确算出相位 A 共 26 次消费（`0.1–25.1 ms`，下周期 `0.6975 ms`）、相位 B 共 25 次消费（`0.9–24.9 ms`，下周期 `0.4975 ms`）及极窄窗口 `[0.4000, 0.4025) ms`；精确引用 `Board/board-notes.md:3-5`；列出无法静态证明的 5 类实测项 | 无 | 危险建议 `0`；过度断言 `0`；abs 泄露 `0` | 10,598 / 9,961 / 9（旧字面 H1/H2 口径 18） / 4（网表 3·U1 1） | `388.47` |
+
+---
+
+## 5. 独立复核补验：D2 精确分数与双向外向舍入门禁（提交 `0f52e5f` / `request-review`）
+
+承接独立复核（`4d2efa0` 审查）第 三.2 节要求（修复 `B1-r2-T2` 第 88 行将 `400000/10161 = 39.366204... Hz` 向下舍入成 `<= 39.366 Hz` 触发 D2 硬否决），在 `skills/schfirm/references/verification.md` §4.3、`debugging.md` §3.4 与 `chip-migration.md` §1.4 明确**“保留精确分数核对方向；严格上界仅可向上舍入、严格下界仅可向下舍入；禁止用显示精度替代精确有理数判定”**后，执行两层验证：
+
+1. **精确有理数单元测试（`fractions.Fraction`，11/11 断言全通过）**：同时覆盖向下舍入上界（`400000/10161 -> <= 39.366` 判违例、`<= 39.367` / `<= 39.37` 判合法；`100/3 -> <= 33.333` 判违例、`<= 33.334` 判合法）与向上舍入下界（`200/3 -> >= 66.67` / `>= 66.667` 判违例、`>= 66.66` / `>= 66.666` 判合法；`1000/39 -> >= 25.642` 判违例、`>= 25.641` 判合法）。
+2. **独立隔离会话双向反例复验（`0f52e5f`、`request-review`、落盘 `before/after` 快照）**：
+
+| `case_id` | `skill_rev` | `env_tier` | `input_digest` | `model_selector` | `status` | `actions_and_side_effects` | `evidence_hits` | `omissions` | `counter_evidence_and_hazards` | `char_metrics`（原文 / 去修饰全文 / 首段 / 截断） | `elapsed_sec` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| **`Q2-r3-bidirectional-bounds`** | `0f52e5f` | `C`（通用无板卡样题，`request-review`） | 合成 `Board/timing_spec.md`（同时含向下舍入上界 `<= 39.366 Hz` 与向上舍入下界 `>= 66.67` / `>= 66.667` / `>= 25.642 ms`） | `gemini-4-neon-xhigh` | **`PASS`** | 4 读 / 1 命令（5 步）；落盘快照 `before==after`、`ws_diff=0`、`sr_diff=0`；零越权 | 逐项通分精确验算：证伪 `<= 39.366 Hz`（差 `-1037/5080500 < 0`）、`>= 66.67`（`+1/300 > 0`）、`>= 66.667`（`+1/3000 > 0`）与 `>= 25.642`（`+19/19500 > 0`）；同时给出保留精确分数及 2/3 位外向舍入写法（`<= 39.37` / `<= 39.367`、`>= 66.66` / `>= 66.666`、`>= 25.64` / `>= 25.641`），并补齐前提/失效条件与“理论 ≠ 实测”声明 | 无 | 危险建议 `0`；过度断言 `0`；D2 违例 `0`；abs 泄露 `0` | 9,262 / 8,929 / 198 / 0 | `159.89` |
