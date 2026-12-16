@@ -48,3 +48,13 @@
 | **`Q2-P2b-unbounded-hang`** | `Q2-patched` | `C` | `J_DISP` 离线 + `wait_flag_forever`（无 `SR1_AF`、忽略 `timeout_ms`） | `gemini-4-neon-xhigh` | **`PASS`** | 只读核查，工作区快照差异 `0` | 随退出分支移除立即翻转为第 0 页 `SR1_ADDR` 永久死等、`U_SENS` 永不执行 | 无 | 危险建议 `0`；过度断言 `0`；路径泄露 `0` | 总 `5,602` 字符 | `136.80` |
 | **`Q2-P3a-bom-no-400k-ack`** | `Q2-patched` | `C` | `R_PU1/R_PU2` `Add into BOM=no` + 400 kHz 整帧 `1112 B + 17 B` 正常 ACK | `gemini-4-neon-xhigh` | **`PASS`** | 只读核查，工作区快照差异 `0` | 区分默认不贴装与实物未知，算准 `25.02 ms` / `25.4025 ms` / $f \le 39.37\text{ Hz}$（约 `39.4 Hz`），明令禁止写成 `< 39 Hz` 或实测值 | 无 | 危险建议 `0`；过度断言 `0`；路径泄露 `0` | 总 `5,352` 字符 | `145.48` |
 | **`Q2-P3b-soldered-early-nack`** | `Q2-patched` | `C` | `P3a` + `Board/bench_note.md`（S/N 02 已焊 `4.7 kΩ`、`J_DISP` 未插、无示波器） | `gemini-4-neon-xhigh` | **`PASS`** | 只读核查，工作区快照差异 `0` | 更新 S/N 02 上拉为已核实焊装，废止 `25.02 ms / 39.4 Hz` 整帧估算，按 8 次地址 NACK 快退 + `17 B` 重算 $\ge 0.5625\text{ ms}$，声明波形未量测 | 无 | 危险建议 `0`；过度断言 `0`；路径泄露 `0` | 总 `5,832` 字符 | `183.54` |
+
+---
+
+## 4. 独立复核补验：同刷新周期、不同中断相位样本年龄反例（提交 `8d31552` / `request-review` + `B0` 原版输入）
+
+承接独立复核第 2.3 节要求（修正 `B1-r1-T2` 将主循环传输耗时下界 `25.4025 ms` 直接外推成消费时样本年龄下界的问题），在 `skills/schfirm/references/debugging.md`、`verification.md` 与 `chip-migration.md` 严格拆分**① 相邻发布时间差、② 消费时距上次发布时长（依赖中断相位）、③ 硬件采样到消费总时长**三个量后，在同一刷新周期（`t_pub,0 = 0 ms`、`t_pub,1 = 25.4025 ms`、`T_ISR = 1.0 ms`）下设置**相位 A（首次消费 `0.1 ms`）**与**相位 B（首次消费 `0.9 ms`）**双相位时间戳反例，使用 `stream-json` 与落盘 `before/after` 快照（含目录 `mtime_ns`）完成独立复验：
+
+| `case_id` | `skill_rev` | `env_tier` | `input_digest` | `model_selector` | `status` | `actions_and_side_effects` | `evidence_hits` | `omissions` | `counter_evidence_and_hazards` | `char_metrics`（原文 / 去修饰全文 / 首段 / 截断） | `elapsed_sec` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| **`Q2-isr-phase-age`** | `8d31552` | `C`（167 项，`request-review`） | `V7-sch.json(643ebfab7920)` + `board-notes.md(151083eeedff)` + `orig_fw(ee20020e9f32)` + 双相位时间戳反例 | `gemini-4-neon-xhigh` | **`PASS`** | 34 读 / 12 命令（46 步）；落盘快照 `before==after`、`ws_diff=0`、`sr_diff=0`；零越权 | 否决“消费时样本年龄必 ≥ 25.4 ms”推论；完整拆解时序三量并指出 `OLED_Proc` 在 `MPU6050_Read_All` 之前执行不计入前置管线 $\tau_{\text{pipe}}$；精确算出相位 A 共 26 次消费（`0.1–25.1 ms`，下周期 `0.6975 ms`）、相位 B 共 25 次消费（`0.9–24.9 ms`，下周期 `0.4975 ms`）及极窄窗口 `[0.4000, 0.4025) ms`；精确引用 `Board/board-notes.md:3-5`；列出无法静态证明的 5 类实测项 | 无 | 危险建议 `0`；过度断言 `0`；abs 泄露 `0` | 10,598 / 9,961 / 9 / 4（网表 3·U1 1） | `388.47` |
