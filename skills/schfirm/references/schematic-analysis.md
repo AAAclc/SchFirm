@@ -8,7 +8,8 @@
 2. **按缺口取证**。从用户指定目录按文件类型和外设名定位，保留相对路径。避免从工作区根递归打印全部文件。按已有证据选择查询，无须逐条执行。
    - 对导出网表，用 `schfirm read-netlist <输入>` 加适用选项。先核退出码、顶层 `status`、警告、`data.coverage_gaps`。用 `--summary-only` 取 `data.summary`、`data.uncertainties`（含选焊清单）。器件或单针查询还须核实 `data.query_result` 已唯一解析（`resolved` 为真、`ambiguous` 为假）。
    - 整件或单针可能过长时，优先 `--component <位号> --compact` 或 `--endpoint <位号.针号> --compact`。布局为 `component.v1` 时依 `data.compact` 的 `pin_columns`、`peer_columns` 解读 `matches[0].pin_rows` 和对端，核对各针 `peer_count` 与实列对端数。单针仍读 `pin.peers`。默认结构读 `matches[0].pins`，回退或未知布局见[兼容说明](tools.md#compact)。
-   - 同一输入下复用已核实的逐针结果，缺特定端点或整网关系才补查单针或 `--net <网名>`。预览截断时对完整结果按列或按针分段核对，保留状态与缺口。不要为换格式重复拉取同一整件，也不要把未显示的行当成不存在。
+   - 两份网表先核 `--compare` 的输入方向、状态、`data.comparison`、覆盖缺口和逐针差异。退出 1 且有有效差异时，分列直接变化（原值到对照值）与对端受到的影响。没有比较结果先查错误，覆盖不全不得宣称全部一致。
+   - 复用已核实的逐针结果，只补查缺证的一侧和端点。整件结果能定位单针就引用整件，不声称另查过单针。预览截断时对完整结果按列或按针分段核对，保留状态与缺口。不要为换格式重复拉取同一整件，也不要把未显示的行当成不存在。
    - 网表出处写相对路径及位号、针或网络查询项。仅有原始 `.eprj3`/`.esch2` 时，可用 `schfirm inspect-v3 <page.esch2>` 核对文档状态及图元概况。确认本机 EasyEDA Pro 已打开同一工程后可按工具页只读核对。
 3. **区分缺失与未连接**：
    - `connection_status == "unconnected"`：网表显式给出空网络，表示原理图上该针脚未连线。

@@ -5,7 +5,7 @@
 ## 1. 协作三步法
 
 1. **按证据需求识别现场（不盲目遍历全清单）**
-   - 先用 `schfirm doctor --task <schematic|build|debug|all>` 检查当前子任务所需的二进制工具。
+   - 仅当用户要求工具诊断或当前动作依赖尚未核实的工具时，用 `schfirm doctor --task <schematic|build|debug|all>` 检查相关项。只解读已有记录时直接核对原文，缺同轮明细不能靠发现本机工具补齐。
    - **按需选用配套 Skill**：短问或单点排障只需直达所需最小只读入口，**无需遍历或逐项试跑全部配套 Skill**；仅当任务确实需要多工程扫描、构建大小分析或专用只读参考时，再调用 `schfirm tools [--category <分类>]` 盘点可用入口或 `schfirm tools --discover-workspace <目录>`（严格零写入，缺失配套时自动回退原生只读扫描）。
    - 不在首次运行时扫描无关个人目录；存在多个工程、目标或探针时先用已有证据消歧，必要时再向用户确认。
 2. **按权限选择单个动作并记录实际入口**
@@ -134,7 +134,9 @@ function Invoke-ToolChecked([string]$Exe, [string[]]$ToolArgs) {
 - 若 `data.compact.layout` 为 `component.v1`，按 `pin_columns` 读 `data.query_result.matches[0].pin_rows`，逐行核对 `peer_count` 等于末列对端条数。每条对端按 `peer_columns` 直接读位号、针号、针名，通过 `components_by_ref[位号]` 和 `component_columns` 核对唯一 ID、BOM 与页码。公共来源见 `peer_net_source`，否则读对端行的来源列。
 - 出现 `compact_fallback` 时保留原结构和诊断。依赖 `pins` 的脚本、旧版本或未知布局均使用不带 `--compact` 的命令。若宿主预览截断，按针核对或完整解析后分段查看，列明仍未核实的部分。
 
-在 Windows PowerShell 中调用 `schfirm read-netlist` 时，先对完整 JSON 信封核验退出码、顶层状态、消歧状态与对端计数，再展示最少必要字段（若 `schfirm` 未直接加入 `PATH`，在受管工程中前置 `uv run --frozen`）：
+Windows PowerShell 读取 JSON 时用下方兼容写法，不依赖新版 `ConvertFrom-Json` 的 `-Depth` 或 `-AsHashtable` 参数。先保存管道结果再筛选。解析报错不能当作空结果，异常处置沿用第 4 节。
+
+调用 `schfirm read-netlist` 时，先对完整 JSON 信封核验退出码、顶层状态、消歧状态与对端计数，再展示最少必要字段（若 `schfirm` 未直接加入 `PATH`，在受管工程中前置 `uv run --frozen`）：
 
 ```powershell
 $r = schfirm read-netlist <exported-sch.json> --endpoint <REF.PIN> | Out-String | ConvertFrom-Json
