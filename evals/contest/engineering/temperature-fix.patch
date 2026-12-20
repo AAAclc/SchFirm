@@ -1,0 +1,12 @@
+diff --git a/firmware/dock_v2_f103/src/drv_i2c_sht30.c b/firmware/dock_v2_f103/src/drv_i2c_sht30.c
+--- a/firmware/dock_v2_f103/src/drv_i2c_sht30.c
++++ b/firmware/dock_v2_f103/src/drv_i2c_sht30.c
+@@ -397,7 +397,7 @@
+     uint16_t raw_t = (uint16_t)(((uint16_t)raw[0] << 8U) | raw[1]);
+     uint16_t raw_rh = (uint16_t)(((uint16_t)raw[3] << 8U) | raw[4]);
+     sht30_reading_t parsed = {
+-        .temp_centi_c = (int32_t)(((int64_t)17000 * raw_t) / 65535LL) - 4500,
++        .temp_centi_c = (int32_t)(((int64_t)17500 * raw_t) / 65535LL) - 4500,
+         .rh_centi_pct = (uint32_t)(((uint64_t)10000U * raw_rh) / 65535ULL),
+         .raw_temp = raw_t,
+         .raw_rh = raw_rh

@@ -1,0 +1,11 @@
+diff --git a/firmware/dock_v2_f103/CMakeLists.txt b/firmware/dock_v2_f103/CMakeLists.txt
+--- a/firmware/dock_v2_f103/CMakeLists.txt
++++ b/firmware/dock_v2_f103/CMakeLists.txt
+@@ -69,6 +69,7 @@
+     src/main.c
+     src/bsp_dock_v2.c
+     src/drv_uart1.c
++    src/drv_spi_w25q64.c
+     src/drv_i2c_sht30.c
+     src/drv_pwm_adc_dma.c
+     src/drv_can1.c

@@ -1,0 +1,52 @@
+name: Public checks
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: ${{ matrix.task }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - task: Public checkout
+            os: windows-2025
+          - task: Host C replay
+            os: ubuntu-24.04
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.0"
+          python-version: "3.12"
+          enable-cache: false
+      - run: uv sync --frozen
+
+      - name: Lint
+        if: runner.os == 'Windows'
+        run: uv run --frozen ruff check --no-cache src tests evals/contest/bench
+
+      - name: Public pytest including five README examples and PUB-1 to PUB-3
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          # Exercise a Python-only installation even on a runner with preinstalled SDKs.
+          $uv = (Get-Command uv -CommandType Application).Source
+          $env:Path = "$PWD\.venv\Scripts;$env:SystemRoot\System32;$env:SystemRoot"
+          & $uv run --frozen pytest -ra
+
+      - name: Compile and run host drivers and compare captured UART logs
+        if: runner.os == 'Linux'
+        run: |
+          clang --version
+          uv run --frozen pytest -ra --require-full tests/unit/test_m2_dock_v2_host_c.py -k "not test_dock_v2_elf"
+          uv run --frozen pytest -ra -s evals/contest/bench/test_replay.py

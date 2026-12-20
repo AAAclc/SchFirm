@@ -1,0 +1,51 @@
+diff --git a/firmware/dock_v2_f103/tests/test_coverage_line.py b/firmware/dock_v2_f103/tests/test_coverage_line.py
+new file mode 100644
+--- /dev/null
++++ b/firmware/dock_v2_f103/tests/test_coverage_line.py
+@@ -0,0 +1,46 @@
++"""Run the Dock V2 host suite in both modes and check the exact UART bytes."""
++
++import shutil
++import subprocess
++from pathlib import Path
++
++import pytest
++
++FW = Path(__file__).resolve().parents[1]
++FIXTURES = FW.parents[1] / "evals/contest/fixtures"
++COVERAGE = {
++    "subset-4.txt": b"PSPSPP",
++    "subset-5.txt": b"PSPPPP",
++    "blocked.txt": b"PBPSPP",
++    "failed.txt": b"PPPPPF",
++}
++
++
++@pytest.mark.parametrize("enabled", [False, True])
++def test_coverage_line(tmp_path: Path, enabled: bool) -> None:
++    cc = shutil.which("clang") or shutil.which("gcc") or shutil.which("cc")
++    assert cc, "Dock V2 tests require a host C compiler"
++    exe = tmp_path / "dock_host.exe"
++    cmd = [
++        cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-Wshadow", "-Wstrict-prototypes",
++        "-DSCHFIRM_HOST_TEST", "-DSCHFIRM_EXPORT_UART_LOGS",
++        f"-I{FW / 'inc'}", f"-I{FW / 'tests'}",
++    ]
++    if enabled:
++        cmd.append("-DSCHFIRM_COVERAGE_LINE=1")
++    cmd += [
++        FW / "tests/test_dock_v2_host.c",
++        FW / "src/app_selftest.c",
++        *sorted((FW / "src").glob("drv_*.c")),
++        "-o", exe,
++    ]
++    subprocess.run(cmd, cwd=tmp_path, check=True, timeout=60)
++    subprocess.run([exe], cwd=tmp_path, check=True, timeout=10)
++
++    for name, codes in COVERAGE.items():
++        expected = (FIXTURES / name).read_bytes().replace(b"\n", b"\r\n")
++        if enabled:
++            pos = expected.index(b"[SCHFIRM] SelfTest Overall=")
++            line = b"[SCHFIRM] Coverage=" + codes + b"\r\n"
++            expected = expected[:pos] + line + expected[pos:]
++        assert (tmp_path / name).read_bytes() == expected, name

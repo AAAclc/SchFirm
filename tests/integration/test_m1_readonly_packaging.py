@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -247,13 +248,13 @@ def test_r5_non_gemini_host_discovery(tmp_path: Path, monkeypatch: pytest.Monkey
     assert set(catalog["available_skills"]) == {"keil", "serial"}
 
 
-def test_multi_skill_local_reuse_environment_zero_writes(tmp_path: Path) -> None:
+def test_multi_skill_local_reuse_environment_zero_writes(tmp_path: Path, missing_dependency) -> None:
     """M1 §1.3 & R5：本机多 Skill 环境真实复用只读脚本，缺插件时显式跳过而非伪装通过."""
     plugin_root = Path.home() / ".gemini" / "config" / "plugins"
     emb_skills = plugin_root / "codex-embedded-skills" / "skills"
     eda_skills = plugin_root / "easyeda-agent" / "skills"
     if not (emb_skills.is_dir() and eda_skills.is_dir()):
-        pytest.skip("本机未检测到 Gemini 嵌入式插件目录；可移植替身覆盖见单测与非 Gemini 宿主用例")
+        missing_dependency("缺少 Gemini 本机插件 codex-embedded-skills 或 easyeda-agent")
 
     ws = tmp_path / "ws_multi_skill"
     _prepare_isolated_workspace(ws)
@@ -298,10 +299,123 @@ def test_repo_inputs_untouched_and_no_embeddedskills_created() -> None:
         hashlib.sha256(V7_NETLIST.read_bytes()).hexdigest()
         == "643ebfab7920eaacc249f20d1d20f70edfbd556c79f5db652843816038feb52f"
     )
-    balance_zip = (
-        REPO_ROOT / "pid" / "平衡小车资料" / "che_pid" / "che_pid" / "PID_Project_Balance_Car.zip"
+
+
+def test_balance_archive_digest(balance_zip: Path) -> None:
+    """The fixture checks the digest before any archive member is read."""
+    assert zipfile.is_zipfile(balance_zip)
+
+
+def test_core_bundle_outside_checkout(tmp_path: Path) -> None:
+    """Build the release, install its wheel, then use only the installed commands."""
+    uv = os.environ.get("UV") or shutil.which("uv")
+    assert uv, "需要 uv 构建和安装核心包"
+    root = tmp_path / "仓库外 核心包"
+    root.mkdir()
+    assert not root.resolve().is_relative_to(REPO_ROOT.resolve())
+    env = dict(os.environ)
+    for key in ("PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV", "UV_PROJECT_ENVIRONMENT"):
+        env.pop(key, None)
+    env.update(PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1")
+
+    def invoke(*cmd: str | Path, code: int = 0) -> str:
+        proc = subprocess.run(
+            cmd, env=env, cwd=root, capture_output=True, encoding="utf-8", check=False
+        )
+        assert proc.returncode == code, (cmd, proc.stdout, proc.stderr)
+        return proc.stdout
+
+    invoke(sys.executable, REPO_ROOT / "tools/build_core.py", root)
+    manifest = json.loads(MANIFEST_PATH.read_bytes())
+    version = manifest["version"]
+    archive = root / f"schfirm-core-{version}.zip"
+    assert archive.with_suffix(".zip.sha256").read_text().split() == [
+        hashlib.sha256(archive.read_bytes()).hexdigest(), archive.name
+    ]
+    package = root / "解压 目录"
+    with zipfile.ZipFile(archive) as z:
+        z.extractall(package)
+    listing = (package / "SHA256SUMS").read_text(encoding="utf-8").splitlines()
+    expected = {line[66:]: line[:64] for line in listing}
+    assert expected == {
+        name: digest for name, digest in _snapshot_tree(package).items()
+        if not name.endswith("/") and name != "SHA256SUMS"
+    }
+    skill = package / "skills/schfirm"
+    assert _snapshot_tree(skill) == _snapshot_tree(SKILL_DIR)
+    assert len(list((skill / "references").glob("*.md"))) == 7
+    assert {"INSTALL.md", "LICENSE", "THIRD_PARTY_NOTICES.md", "manifest.json"} <= expected.keys()
+    wheel, = package.glob("*.whl")
+    with zipfile.ZipFile(wheel) as w:
+        assert {n for n in w.namelist() if ".dist-info/" not in n} == {
+            "schfirm/bundled_manifest.json",
+            *(f"schfirm/{p.name}" for p in (REPO_ROOT / "src/schfirm").glob("*.py")),
+        }
+        assert w.read("schfirm/bundled_manifest.json") == MANIFEST_PATH.read_bytes()
+        for module in (REPO_ROOT / "src/schfirm").glob("*.py"):
+            assert w.read(f"schfirm/{module.name}") == module.read_bytes()
+
+    empty = root / "无配套"
+    empty.mkdir()
+    env[ENV_SKILL_ROOTS] = str(empty)
+    home = root / "用户"
+    home.mkdir()
+    env.update(HOME=str(home), USERPROFILE=str(home))
+    venv = package / ".venv"
+    bins = venv / ("Scripts" if os.name == "nt" else "bin")
+    python = bins / ("python.exe" if os.name == "nt" else "python")
+    command = "schfirm.exe" if os.name == "nt" else "schfirm"
+    invoke(uv, "venv", "--python", sys.executable, venv)
+    invoke(uv, "pip", "install", "--python", python, wheel)
+    env["PATH"] = str(bins) + os.pathsep + env["PATH"]
+    origin = (
+        "import importlib.metadata as m, pathlib, schfirm, shutil, sys; "
+        "assert pathlib.Path(shutil.which('schfirm')).parent == pathlib.Path(sys.executable).parent; "
+        "print(m.version('schfirm'), schfirm.__file__)"
     )
-    assert (
-        hashlib.sha256(balance_zip.read_bytes()).hexdigest()
-        == "ee20020e9f32d62a8d0faf71d1e50781718c1296696f6d8a385923cdaaf48a48"
+    actual, module = invoke(python, "-I", "-X", "utf8", "-c", origin).strip().split(" ", 1)
+    assert actual == version and Path(module).resolve().is_relative_to(venv.resolve())
+    old = root / "旧版"
+    old.mkdir()
+    # An older CLI on PATH must be rejected before the first real query.
+    if os.name == "nt":
+        (old / "schfirm.cmd").write_bytes(b"@echo schfirm 0.0.0\r\n")
+    else:
+        (old / "schfirm").write_bytes(b"#!/bin/sh\necho schfirm 0.0.0\n")
+        (old / "schfirm").chmod(0o755)
+    clean_path = env["PATH"]
+    env["PATH"] = str(old) + os.pathsep + clean_path
+    assert Path(shutil.which("schfirm", path=env["PATH"])).parent == old
+    invoke(python, "-I", "-X", "utf8", "-c", origin, code=1)
+    env["PATH"] = clean_path
+
+    # Use an absolute executable after checking PATH. Windows may search the parent PATH.
+    cli = bins / command
+    assert "read-netlist" in invoke(cli, "--help")
+    doctor = json.loads(invoke(cli, "doctor", "--task", "schematic"))
+    assert doctor["data"]["companion_skills"]["available_count"] == 0
+    board = package / V7_NETLIST.parent.parent.relative_to(REPO_ROOT)
+    project = board / "PID_Balance_Car_3MCU_V7.eprj3"
+    for ref, code, hits in ((V7_NETLIST, 0, 172), (SWAPPED_NETLIST, 1, 170)):
+        result = json.loads(invoke(
+            cli, "read-netlist", project, "--compare", package / ref.relative_to(REPO_ROOT), code=code
+        ))
+        comparison = result["data"]["comparison"]
+        assert comparison["matched_pin_count"] == hits
+        assert comparison["zero_diff"] is (code == 0)
+        assert comparison["pin_diff_count"] == 172 - hits
+
+    target = home / ".codex/skills/schfirm"
+    register = (
+        "import pathlib, shutil, sys; "
+        "shutil.copytree(sys.argv[1], pathlib.Path.home()/'.codex/skills/schfirm')"
     )
+    invoke(python, "-I", "-X", "utf8", "-c", register, skill)
+    assert _snapshot_tree(target) == _snapshot_tree(skill)
+    shutil.rmtree(target)
+    target.mkdir()
+    (target / "SKILL.md").write_bytes(b"previous installation")
+    previous = _snapshot_tree(target)
+    invoke(python, "-I", "-X", "utf8", "-c", register, skill, code=1)
+    shutil.rmtree(package)
+    assert _snapshot_tree(target) == previous

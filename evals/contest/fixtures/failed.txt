@@ -1,0 +1,11 @@
+
+[SCHFIRM] DockV2 STM32F103C8T6 SelfTest Start
+CLK sys=8000000 apb1=8000000 HSI_FALLBACK VERIFIED
+FLASH jedec=0xEF4017 st=0 PASS
+FLASH_RW crc_w=0xDDF51AD0 crc_r=0xDDF51AD0 st=0 PASS
+SHT30 status=0 temp_c100=2500 rh_c100=5000 PASS
+I2C_FAULT held_st=3 rel_st=0 valid_frames=3 PASS
+PWM_ADC pa0=2048[2048,2048,2048] s25=1023 s50=2047 s75=3071 st=0 PASS
+CAN1_LOOPBACK st=5 id=0x321 dlc=8 FAIL
+CAN1_TIMING clk_verified=1 loop_data=OK cfg_bps=666666 target_bps=500000 actual_bus_bps=UNVERIFIED DEGRADED_TARGET_UNMET
+[SCHFIRM] SelfTest Overall=FAIL executed=6/6 blocked=0 skipped=0

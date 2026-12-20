@@ -1,0 +1,7 @@
+set(DEFINES CH32V20x_D6)
+set(LINKER "${SDK}/SRC/Ld/Link.ld")
+set(STARTUP "${SDK}/SRC/Startup/startup_ch32v20x_D6.S")
+list(APPEND INCLUDES "${SDK}/SRC/Core" "${SDK}/SRC/Peripheral/inc" "${SDK}/USART/USART_Polling/User")
+foreach(unit rcc gpio usart)
+    list(APPEND VENDOR "${SDK}/SRC/Peripheral/src/ch32v20x_${unit}.c")
+endforeach()

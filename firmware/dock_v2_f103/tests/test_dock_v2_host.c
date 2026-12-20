@@ -42,6 +42,20 @@ static bool g_irq_disabled = false;
 static char g_uart_log[4096];
 static size_t g_uart_len = 0U;
 
+/* Opt-in only. Run in an empty test directory, before the next mock reset. */
+#ifdef SCHFIRM_EXPORT_UART_LOGS
+static void capture_uart(const char *name)
+{
+    FILE *file = fopen(name, "wb");
+    assert(file != NULL);
+    size_t written = fwrite(g_uart_log, 1U, g_uart_len, file);
+    int closed = fclose(file);
+    assert(written == g_uart_len && closed == 0);
+}
+#else
+#define capture_uart(name) ((void)0)
+#endif
+
 /* SPI W25Q64 emulator */
 typedef struct {
     bool cs_active;
@@ -469,6 +483,7 @@ static void test_p0_4a_flash_write_gates(void)
     assert(g_spi.wren_count == 0U && g_spi.erase_count == 0U && g_spi.pp_count == 0U);
     assert(strstr(g_uart_log, "FLASH_RW SKIPPED") != NULL);
     assert(strstr(g_uart_log, "Overall=PASS_SUBSET executed=4/6 blocked=0 skipped=2") != NULL);
+    capture_uart("subset-4.txt");
 
     /* Direct API unauthorized guard */
     w25q64_write_guard_t guard = {false, true, true, W25Q64_AUTHORIZED_TEST_SECTOR_ADDR};
@@ -521,6 +536,7 @@ static void test_p0_4a_flash_write_gates(void)
     assert(sum.flash_rw == ST_BLOCKED);
     assert(g_spi.wren_count == 0U && g_spi.erase_count == 0U && g_spi.pp_count == 0U);
     assert(strstr(g_uart_log, "Overall=BLOCKED executed=4/6 blocked=1 skipped=1") != NULL);
+    capture_uart("blocked.txt");
 
     guard.jedec_verified = true;
     guard.sector_range_confirmed = true;
@@ -608,6 +624,7 @@ static void test_p0_4b_i2c_recovery_and_validation(void)
     assert(sum.overall == ST_PASS);
     assert(strstr(g_uart_log, "I2C_FAULT held_st=3 rel_st=0 valid_frames=3 PASS") != NULL);
     assert(strstr(g_uart_log, "Overall=PASS_SUBSET executed=5/6 blocked=0 skipped=1") != NULL);
+    capture_uart("subset-5.txt");
 
     /* Case 7 (Audit F5): Unified total_timeout_ms budget enforcement across recovery + 20ms wait + reads */
     /* 7a: 3 frames with tight 60 ms budget (3*20ms + overhead > 60ms) -> MUST return I2C_ERR_TIMEOUT */
@@ -828,6 +845,7 @@ static void test_p0_4e_can1_valid_and_timeouts(void)
         "CAN1_TIMING clk_verified=1 loop_data=OK cfg_bps=666666 target_bps=500000 actual_bus_bps=UNVERIFIED DEGRADED_TARGET_UNMET"
     ) != NULL);
     assert(strstr(g_uart_log, "[SCHFIRM] SelfTest Overall=FAIL executed=6/6 blocked=0 skipped=0") != NULL);
+    capture_uart("failed.txt");
 
     const bsp_clock_info_t clk_4m = {8000000UL, 8000000UL, 4000000UL, 8000000UL, false, true};
     reset_all_mocks();

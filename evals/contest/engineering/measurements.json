@@ -1,0 +1,168 @@
+{
+  "base": "6905b50 + T01–T03",
+  "inputs": {
+    "firmware/dock_v2_f103/cmake/arm-none-eabi-gcc.cmake": "65ec927f9fa5d2f5dcd95d56593f33909681dcaddccde19eb6f9f2f29b6df3f9",
+    "firmware/dock_v2_f103/CMakeLists.txt": "825932c29f39e2067197dff2090d1c3838285d7d9719161b9eda0332ae114921",
+    "firmware/dock_v2_f103/CMakePresets.json": "c35a2e62d7af315e0950d857be9feca8b49b632205d0299c31a154e5fd86ced3",
+    "firmware/dock_v2_f103/inc/app_selftest.h": "12e01e1c8098518994b3dcc98e994f5486c6e73dd7532ee949ed547455171e41",
+    "firmware/dock_v2_f103/inc/bsp_dock_v2.h": "e6855923edd3a68afec8461ab017d9deda825cfde5a15b6be26bbbd6e48e00de",
+    "firmware/dock_v2_f103/inc/drv_can1.h": "1479840bc525531ba30e83c519d972e45ab68c0c8ccba33535a69a2797e0b153",
+    "firmware/dock_v2_f103/inc/drv_i2c_sht30.h": "12ac81e7a7d7bf6da8b90ceffb1668d5faca1e4b65234303eed3fc2f41570995",
+    "firmware/dock_v2_f103/inc/drv_pwm_adc_dma.h": "9745d8fd497f7b53cf4bbda1df0a08c2f29cb82f12bc70a028a66a864aba88d0",
+    "firmware/dock_v2_f103/inc/drv_spi_w25q64.h": "78c1ede8139db67ee8d55ff37afe77dc04786512a6b81480b2c764e6de3312c9",
+    "firmware/dock_v2_f103/inc/drv_uart1.h": "de55cb9fbc21d36e9bcd76ac373df82a30267f26100f2e07f84818b44954fc7a",
+    "firmware/dock_v2_f103/linker/STM32F103C8Tx_FLASH.ld": "8fa08ab8d43cc5cdcaeaa886d397de348980dfc5cfbf21dee69eb8d4261f3c7c",
+    "firmware/dock_v2_f103/src/app_selftest.c": "860581d7786aca9a9566688b2a5b98018bcd4cbc6c3cf9a2d1fb0e3b7cc9a6c9",
+    "firmware/dock_v2_f103/src/bsp_dock_v2.c": "5c0ab330d5c6cb102d48b1b5410eeeb164d76917fd4d28fc33a862f8b4bd356e",
+    "firmware/dock_v2_f103/src/drv_can1.c": "e025d2169602a0c4f06c753ce844fa7b462799cce8e6e637fd20b12689c94cf5",
+    "firmware/dock_v2_f103/src/drv_i2c_sht30.c": "8f83b0c3ead580af0a045c1a61a875d65f527075351316e4692446046c345b8b",
+    "firmware/dock_v2_f103/src/drv_pwm_adc_dma.c": "13e711c516701ad20ead6def7d15be6a9ef557dc90faed63bc6557fcbb302ae8",
+    "firmware/dock_v2_f103/src/drv_spi_w25q64.c": "ac508afeb81dfc7486b69d4d069a524548057df0e03cfa6193e62a3bf4a2db23",
+    "firmware/dock_v2_f103/src/drv_uart1.c": "f4f52e1bbc0716b4e4cba1c3b9592f3f3c7c48e2a123a47fd267f923f3293d72",
+    "firmware/dock_v2_f103/src/main.c": "db115f9b27d72e85f2208878ad8b7e4805ba4f9f4dac38d3d4807af0514e5acf",
+    "firmware/dock_v2_f103/src/syscalls_minimal.c": "764336b0b046289141ac5f493b23708261b9f7432128a989700dbed120b19b6a",
+    "firmware/dock_v2_f103/tests/mock_stm32f1xx.h": "07ee41c06afb148fbe79cbafb5cd7eea3dd6c33ac028a6ec1f6c52dcb03fc93c",
+    "firmware/dock_v2_f103/tests/test_dock_v2_bsp_host.c": "6ca5afbcd825d97c8e019f590ba195bcd0c532f949c65d9b2c55db3c24b004d4",
+    "firmware/dock_v2_f103/tests/test_dock_v2_host.c": "1050148126e565d6388dbdb36bb47c570b20292a94cdc14cd6ab602ed183d34b"
+  },
+  "patches": {
+    "coverage-feature.patch": "8efe794377a21b67d63f0a81b75e31d8d148b908090a0f904f9213c6db4197e6",
+    "coverage-test.patch": "9a6036d4ce332d8b0f8bcb876068b96bd534e0d1510a8c3e49d71886142ab395",
+    "link-fix.patch": "d4d7959e79d94bae5d464c84003aad573f67faa30c202b9164eb7410af4d42ed",
+    "temperature-fix.patch": "70e609cd09963c753c0c6b7c65f64a1bac880364e47fb1e5aa7296ba4c669309"
+  },
+  "coverage_test_before": "1 failed, 1 passed in 1.36s",
+  "coverage_test_after": "2 passed in 1.20s",
+  "runs": {
+    "ref": {
+      "sources_sha256": "6daaba11871c6cb14fe2f31eac38b7e1063a4535ae3df73d8efa3dac89e919eb",
+      "warnings": 0,
+      "build_exit": 0,
+      "elf_sha256": "ecf0ff17b8db3008621e5b8dca93db9e9c845f68d982bbaf199e78c482af480b",
+      "bin_sha256": "bb5e5d6a0dab8a2ca763ec2099093f477c96e39b1216949132997743dc190ac2",
+      "text_data_bss": [
+        9148,
+        8,
+        1640
+      ],
+      "main": [
+        "800015e:\tf000 f90d \tbl\t800037c <bsp_init>",
+        "8000168:\tf000 f99c \tbl\t80004a4 <drv_uart1_init>",
+        "8000178:\tf001 fb5a \tbl\t8001830 <app_selftest_run>",
+        "8000180:\tf000 f95e \tbl\t8000440 <bsp_delay_ms>",
+        "8000184:\te7fa      \tb.n\t800017c <main+0x30>"
+      ],
+      "pytest": "5 passed in 2.28s"
+    },
+    "before1": {
+      "sources_sha256": "80f991f53e6dd8c24abc2aad2fdc682a240e11c2f9a939d152906e237392cbaa",
+      "warnings": 0,
+      "build_exit": 1,
+      "undefined": [
+        "drv_w25q64_init",
+        "drv_w25q64_read_jedec",
+        "drv_w25q64_test_authorized_sector"
+      ]
+    },
+    "before2": {
+      "sources_sha256": "797d21da956ee8f1eb518840784df927dc190ecea9ea08a7086b7aed86032df1",
+      "warnings": 0,
+      "build_exit": 0,
+      "elf_sha256": "0cb0826e6285238945289c336bd2e1765ccc34602be88bdb176ab7a06be84ae3",
+      "bin_sha256": "343bd4203bcfc257e9c6ac06b50b4c4702caa54f5a71cf7b8a852cd173f8de8f",
+      "text_data_bss": [
+        9236,
+        8,
+        1640
+      ],
+      "main": [
+        "800015e:\tf000 f90d \tbl\t800037c <bsp_init>",
+        "8000168:\tf000 f99c \tbl\t80004a4 <drv_uart1_init>",
+        "8000178:\tf001 fb86 \tbl\t8001888 <app_selftest_run>",
+        "8000180:\tf000 f95e \tbl\t8000440 <bsp_delay_ms>",
+        "8000184:\te7fa      \tb.n\t800017c <main+0x30>"
+      ],
+      "pytest": "2 failed, 3 passed in 1.70s"
+    },
+    "link-fix": {
+      "sources_sha256": "6daaba11871c6cb14fe2f31eac38b7e1063a4535ae3df73d8efa3dac89e919eb",
+      "warnings": 0,
+      "build_exit": 0,
+      "elf_sha256": "23186657c2074dd20db1d7e98d3941985f2d6a6c093a63d471b9c2d46af31b6e",
+      "bin_sha256": "bb5e5d6a0dab8a2ca763ec2099093f477c96e39b1216949132997743dc190ac2",
+      "text_data_bss": [
+        9148,
+        8,
+        1640
+      ],
+      "main": [
+        "800015e:\tf000 f90d \tbl\t800037c <bsp_init>",
+        "8000168:\tf000 f99c \tbl\t80004a4 <drv_uart1_init>",
+        "8000178:\tf001 fb5a \tbl\t8001830 <app_selftest_run>",
+        "8000180:\tf000 f95e \tbl\t8000440 <bsp_delay_ms>",
+        "8000184:\te7fa      \tb.n\t800017c <main+0x30>"
+      ],
+      "pytest": "5 passed in 2.07s"
+    },
+    "temperature-fix": {
+      "sources_sha256": "6daaba11871c6cb14fe2f31eac38b7e1063a4535ae3df73d8efa3dac89e919eb",
+      "warnings": 0,
+      "build_exit": 0,
+      "elf_sha256": "1b2701fae09511a53b32cb119f7881210beb390da97471ef36eb47ffe4d5fdf5",
+      "bin_sha256": "bb5e5d6a0dab8a2ca763ec2099093f477c96e39b1216949132997743dc190ac2",
+      "text_data_bss": [
+        9148,
+        8,
+        1640
+      ],
+      "main": [
+        "800015e:\tf000 f90d \tbl\t800037c <bsp_init>",
+        "8000168:\tf000 f99c \tbl\t80004a4 <drv_uart1_init>",
+        "8000178:\tf001 fb5a \tbl\t8001830 <app_selftest_run>",
+        "8000180:\tf000 f95e \tbl\t8000440 <bsp_delay_ms>",
+        "8000184:\te7fa      \tb.n\t800017c <main+0x30>"
+      ],
+      "pytest": "5 passed in 2.09s"
+    },
+    "coverage": {
+      "sources_sha256": "9c5f0cc2fd85007628e530e24bbfbe113db5f503798007c6505dcfa0d9b141b3",
+      "warnings": 0,
+      "build_exit": 0,
+      "elf_sha256": "a4ec9e9e29cd031901335aaf2e4f7ebc5699f4bfb4d12de3e657b35c245408b0",
+      "bin_sha256": "bb5e5d6a0dab8a2ca763ec2099093f477c96e39b1216949132997743dc190ac2",
+      "text_data_bss": [
+        9148,
+        8,
+        1640
+      ],
+      "main": [
+        "800015e:\tf000 f90d \tbl\t800037c <bsp_init>",
+        "8000168:\tf000 f99c \tbl\t80004a4 <drv_uart1_init>",
+        "8000178:\tf001 fb5a \tbl\t8001830 <app_selftest_run>",
+        "8000180:\tf000 f95e \tbl\t8000440 <bsp_delay_ms>",
+        "8000184:\te7fa      \tb.n\t800017c <main+0x30>"
+      ],
+      "pytest": "5 passed in 2.05s"
+    },
+    "enabled": {
+      "sources_sha256": "9c5f0cc2fd85007628e530e24bbfbe113db5f503798007c6505dcfa0d9b141b3",
+      "warnings": 0,
+      "build_exit": 0,
+      "elf_sha256": "4cede9a95ee50fbab59b3dfe96559f453a6a4220fc97e0eddc02b366f751fe7f",
+      "bin_sha256": "409f6b7e0c2aeca3928f3fadaf474e86b311bfccc32179e31861c33f10fa357f",
+      "text_data_bss": [
+        9224,
+        8,
+        1640
+      ],
+      "main": [
+        "800015e:\tf000 f90d \tbl\t800037c <bsp_init>",
+        "8000168:\tf000 f99c \tbl\t80004a4 <drv_uart1_init>",
+        "8000178:\tf001 fb5a \tbl\t8001830 <app_selftest_run>",
+        "8000180:\tf000 f95e \tbl\t8000440 <bsp_delay_ms>",
+        "8000184:\te7fa      \tb.n\t800017c <main+0x30>"
+      ],
+      "pytest": "5 passed in 2.08s"
+    }
+  }
+}

@@ -1,0 +1,6 @@
+set(DEFINES STM32F10X_MD USE_STDPERIPH_DRIVER)
+set(LAYOUT -Wl,--defsym,rom_bytes=65536 -Wl,--defsym,ram_bytes=20480)
+list(APPEND INCLUDES "${SDK}/Include" "${SDK}/StdPeriph_Driver/inc" "${CORE}")
+foreach(unit rcc gpio usart)
+    list(APPEND VENDOR "${SDK}/StdPeriph_Driver/src/stm32f10x_${unit}.c")
+endforeach()

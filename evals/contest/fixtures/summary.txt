@@ -1,0 +1,1 @@
+[SCHFIRM] SelfTest Overall=PASS_SUBSET executed=4/6 blocked=0 skipped=2

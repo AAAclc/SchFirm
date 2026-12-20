@@ -1,0 +1,35 @@
+diff --git a/firmware/dock_v2_f103/CMakeLists.txt b/firmware/dock_v2_f103/CMakeLists.txt
+--- a/firmware/dock_v2_f103/CMakeLists.txt
++++ b/firmware/dock_v2_f103/CMakeLists.txt
+@@ -82,6 +82,11 @@
+ )
+ target_link_libraries(${PROJECT_NAME}.elf PRIVATE stm32f1_cmsis)
+
++option(SCHFIRM_COVERAGE_LINE "Print six self-test status codes before the UART overall report" OFF)
++if(SCHFIRM_COVERAGE_LINE)
++    target_compile_definitions(${PROJECT_NAME}.elf PRIVATE SCHFIRM_COVERAGE_LINE=1)
++endif()
++
+ target_compile_options(${PROJECT_NAME}.elf PRIVATE
+     ${COMMON_CPU_FLAGS}
+     -Wall
+diff --git a/firmware/dock_v2_f103/src/app_selftest.c b/firmware/dock_v2_f103/src/app_selftest.c
+--- a/firmware/dock_v2_f103/src/app_selftest.c
++++ b/firmware/dock_v2_f103/src/app_selftest.c
+@@ -261,6 +261,16 @@
+             executed_cnt++;
+         }
+     }
++#if defined(SCHFIRM_COVERAGE_LINE) && SCHFIRM_COVERAGE_LINE
++    static const char codes[] = {
++        [ST_PASS] = 'P', [ST_FAIL] = 'F', [ST_BLOCKED] = 'B', [ST_SKIPPED] = 'S'
++    };
++    (void)drv_uart1_write_str("[SCHFIRM] Coverage=", 20U);
++    for (size_t i = 0U; i < sizeof(all_items) / sizeof(all_items[0]); i++) {
++        (void)drv_uart1_write_byte((uint8_t)codes[all_items[i]], 20U);
++    }
++    (void)drv_uart1_write_str("\r\n", 20U);
++#endif
+     (void)drv_uart1_write_str("[SCHFIRM] SelfTest Overall=", 20U);
+     if (summary.overall == ST_PASS) {
+         (void)drv_uart1_write_str((skipped_cnt > 0U) ? "PASS_SUBSET" : "PASS", 20U);

@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.20)
+set(BOARD f103)
+set(APP 1)
+include(../../compiler.cmake)
+project(spl01_f103 C ASM)
+include(../../image.cmake)

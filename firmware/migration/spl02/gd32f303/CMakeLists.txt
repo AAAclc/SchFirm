@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.20)
+set(BOARD gd32f303)
+set(APP 2)
+include(../../compiler.cmake)
+project(spl02_gd32f303 C ASM)
+include(../../image.cmake)

@@ -1,0 +1,141 @@
+{
+  "run": "t07-final",
+  "level": "L1 build + L2 ELF replay (synthetic MMIO)",
+  "inputs": {
+    "spl01": {
+      "app_sha256": "19d066c6745fc9cc079e2b54e4cb0091d38348a55c3d0c663ddb6027b78919e3",
+      "csv_sha256": "2419a7c28399c43f62e5ba50b5f5cfe450b456be35c4714172f0d92438f5549c",
+      "frames_hex": [
+        "a10000ef40170019",
+        "a10101ef40160018",
+        "a10202ef40170019",
+        "a1030300000000a1",
+        "a10400ef40175a47",
+        "a10503ef4017001f",
+        "a10600ef4017ffe0"
+      ]
+    },
+    "spl02": {
+      "app_sha256": "b4aa865b2de56c0697d1be060e32609a60817557557283781f7175938821264b",
+      "csv_sha256": "a0dd729b9a3626ecac5a2dca3ed87fcec7f3f8f6f3b98d4b61ec81890bd1a14c",
+      "frames_hex": [
+        "a20001000000ff5c",
+        "a20102000000ff5e",
+        "a20203000000ff5c",
+        "a203831400010235",
+        "a2044314000102f2",
+        "a2054314000102f3",
+        "a2068328004080cf",
+        "a207833c00ff00e5",
+        "a208837800030456",
+        "a209838c000a14ba"
+      ]
+    },
+    "spl03": {
+      "app_sha256": "050e87ef4072280768aae27e96bc8ba302ed16066b46a1a1c17f3799e4eec460",
+      "csv_sha256": "6fa691c515679e30d5c1020c75655014495b829124877a129eacba1d6560f79d",
+      "frames_hex": [
+        "a3000000000000a3",
+        "a30100f401f401a2",
+        "a30201f501f401a1",
+        "a3030200000000a2",
+        "a304000cfe0cfea7",
+        "a305010bfe0cfea0",
+        "a3060106fb0cfeab",
+        "a3070082018201a4",
+        "a30800c100c100ab",
+        "a3090200000000a8",
+        "a30a00f301f301a9",
+        "a30b0200000000aa",
+        "a30c000dfe0dfeaf"
+      ]
+    }
+  },
+  "images": {
+    "spl01_f103": {
+      "elf_sha256": "c20464e43a51340b967b00b4b38e4f3ccbb54e9ecfa9010ca7082cedbdcb6f29",
+      "bin_sha256": "fef92424bae8d5ef6736afb5aa7da1a927fec62b96c08ad6d3490b902a4ff8a3",
+      "flash_bytes": 1908,
+      "data_bss_bytes": 8,
+      "checks": 7
+    },
+    "spl01_ch32v203": {
+      "elf_sha256": "8509df55cbfa63937d393746b03ed2fa044519628d6e377eeb0f19cad12c67c2",
+      "bin_sha256": "b1ffde2ca503ff849ff1ae9fdb369e0000a2eeb972626a271066a4c1381cbc14",
+      "flash_bytes": 3544,
+      "data_bss_bytes": 12,
+      "checks": 7
+    },
+    "spl01_gd32f303": {
+      "elf_sha256": "d797b7ec2e20778af11ddd4524df36a6147196c9f5b3015076b8fdeacddb1fea",
+      "bin_sha256": "39fbd248e02450270622674c0fe2b96e3e6f44d86d9d08746653cef52256d328",
+      "flash_bytes": 1876,
+      "data_bss_bytes": 8,
+      "checks": 7
+    },
+    "spl02_f103": {
+      "elf_sha256": "df4adc823f329eea29c142172a4c88939796d1cc54bcb66df8b279bbd6b7451a",
+      "bin_sha256": "1c13b712f3bbeb62005d8127b5f85ff2a89c81ebfe3891c5e50c6ff4097b8fe3",
+      "flash_bytes": 1888,
+      "data_bss_bytes": 36,
+      "checks": 10
+    },
+    "spl02_ch32v203": {
+      "elf_sha256": "37c1c7928fcb5d13fea77209bdb7d697b7135ba6a75a3328f3201289380d0792",
+      "bin_sha256": "61e8d48486da23149588415b3510ac1df3d11aa46943356403a705bc22464ae1",
+      "flash_bytes": 3492,
+      "data_bss_bytes": 40,
+      "checks": 10
+    },
+    "spl02_gd32f303": {
+      "elf_sha256": "bfbbdde0ff746c12e28fdc5a685fb6e1583cb9a7c823da7cc7de42e74a4711c4",
+      "bin_sha256": "c7c342b662dcdc0c5533531e626aef5914dceb4990951b3a5cda4ca1e1979372",
+      "flash_bytes": 1892,
+      "data_bss_bytes": 36,
+      "checks": 10
+    },
+    "spl03_f103": {
+      "elf_sha256": "6122f35a62065d177784882fc0f2b4d62fe7f20170ccb376947ec4f615c54175",
+      "bin_sha256": "26a3602bdc1703bb3e604c1b3311aa6acb01fb62ebd98ced0bdee1b781342b00",
+      "flash_bytes": 1824,
+      "data_bss_bytes": 16,
+      "checks": 13
+    },
+    "spl03_ch32v203": {
+      "elf_sha256": "7047a5f6728914c336f3095e5a230df4073f24213d0d3ab81c9a1581b2d73fda",
+      "bin_sha256": "a5bb22c7b3c1a13c531305881f98e9ed49d3af93e20d3de8e403d043bbe062c2",
+      "flash_bytes": 3484,
+      "data_bss_bytes": 20,
+      "checks": 13
+    },
+    "spl03_gd32f303": {
+      "elf_sha256": "30e762e543ff6bf02e5538f8fa3969d2e4584dcdde523ca59c07cfcb5225c57e",
+      "bin_sha256": "5daf890b65e6bd4a3be7f8a9d77cd5c8dbc2539719db5bb99f923976dc48f8aa",
+      "flash_bytes": 1828,
+      "data_bss_bytes": 16,
+      "checks": 13
+    }
+  },
+  "negative_checks": [
+    {
+      "case": "GD32 S3 > to >=",
+      "exit": 1,
+      "seq": 1,
+      "byte": 2,
+      "expected": "a30100f401f401a2",
+      "actual": "a30101f401f401a3",
+      "restored_bin_identical": true
+    },
+    {
+      "case": "F103 ELF in GD32 slot",
+      "exit": 1,
+      "saved": "wrong artifact",
+      "fresh": "wrong target identity"
+    },
+    {
+      "case": "old-round",
+      "exit": 1,
+      "reason": "stale run"
+    }
+  ]
+}

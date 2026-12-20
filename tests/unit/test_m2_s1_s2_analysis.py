@@ -21,10 +21,6 @@ from schfirm.timing import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-BALANCE_ZIP = (
-    REPO_ROOT / "pid" / "平衡小车资料" / "che_pid" / "che_pid" / "PID_Project_Balance_Car.zip"
-)
-BALANCE_ZIP_SHA256 = "ee20020e9f32d62a8d0faf71d1e50781718c1296696f6d8a385923cdaaf48a48"
 S1_HARNESS_DIR = REPO_ROOT / "tests" / "fixtures" / "s1_balance_car_harness"
 
 
@@ -33,9 +29,9 @@ S1_HARNESS_DIR = REPO_ROOT / "tests" / "fixtures" / "s1_balance_car_harness"
 # ---------------------------------------------------------------------------
 
 
-def test_s1_archive_map_and_list_separate_active_vs_discarded() -> None:
+def test_s1_archive_map_and_list_separate_active_vs_discarded(balance_zip: Path) -> None:
     """S1：从随包 .map 与 .list 核实 PID_Update 与 HAL_UART_Transmit 位于丢弃区，活动路径为三环函数."""
-    with zipfile.ZipFile(BALANCE_ZIP) as zf:
+    with zipfile.ZipFile(balance_zip) as zf:
         map_text = zf.read("PID_Project_Balance_Car/Debug/PID_Project_Balance_Car.map").decode(
             "utf-8", errors="replace"
         )
@@ -57,14 +53,14 @@ def test_s1_archive_map_and_list_separate_active_vs_discarded() -> None:
     assert "<Zhuan_PID>" in list_text
 
 
-def test_s1_arm_gcc_syntax_check_with_subdir_mk_flags() -> None:
+def test_s1_arm_gcc_syntax_check_with_subdir_mk_flags(balance_zip: Path, missing_dependency) -> None:
     """S1：沿用 subdir.mk 目标宏与头路径执行 -fsyntax-only -Wall -Wextra，保留真实编译警告."""
     arm_gcc = shutil.which("arm-none-eabi-gcc")
     if not arm_gcc:
-        pytest.skip("未检测到 arm-none-eabi-gcc，跳过 S1 GCC 语法检查")
+        missing_dependency("缺少 arm-none-eabi-gcc，无法执行 S1 GCC 语法检查")
 
     with tempfile.TemporaryDirectory() as td:
-        with zipfile.ZipFile(BALANCE_ZIP) as zf:
+        with zipfile.ZipFile(balance_zip) as zf:
             zf.extractall(td)
         proj = Path(td) / "PID_Project_Balance_Car"
         common = [
@@ -114,21 +110,15 @@ def test_s1_arm_gcc_syntax_check_with_subdir_mk_flags() -> None:
         assert res_motor.stderr.strip() == ""
 
 
-def _find_host_cc() -> str:
-    for candidate in ("clang", "gcc", "cc"):
-        found = shutil.which(candidate)
-        if found:
-            return found
-    pytest.fail("Host C compiler (clang/gcc) required for P1-5 real Balance Car C replay")
-
-
 def _compile_and_run_balance_car_c(
     work_dir: Path,
+    balance_zip: Path,
+    cc: str,
     *,
     mutate_fn: Any = None,
 ) -> tuple[dict[str, Any], str]:
     """Extract PID_Project_Balance_Car.zip to isolated dir, optionally mutate real C files, compile & run."""
-    with zipfile.ZipFile(BALANCE_ZIP) as zf:
+    with zipfile.ZipFile(balance_zip) as zf:
         zf.extractall(work_dir)
     proj = work_dir / "PID_Project_Balance_Car"
     if mutate_fn is not None:
@@ -138,7 +128,6 @@ def _compile_and_run_balance_car_c(
     compat = work_dir / "host_compat.h"
     compat.write_text("void OLED_Proc(void);\n", encoding="utf-8")
     exe = work_dir / "s1_replay.exe"
-    cc = _find_host_cc()
     cmd = [
         cc,
         "-std=gnu11",
@@ -179,13 +168,14 @@ def _strip_ub_values(payload: dict[str, Any]) -> dict[str, Any]:
     return cloned
 
 
-def test_s1_real_c_compilation_replay_and_source_mutations(tmp_path: Path) -> None:
+def test_s1_real_c_compilation_replay_and_source_mutations(
+    tmp_path: Path, balance_zip: Path, host_cc: str
+) -> None:
     """P1-5：真实编译并运行原工程 C 源码（C1–C5 + 两项真实源码变异验证），保持原 zip 只读."""
-    sha_before = hashlib.sha256(BALANCE_ZIP.read_bytes()).hexdigest()
-    assert sha_before == BALANCE_ZIP_SHA256
+    sha_before = hashlib.sha256(balance_zip.read_bytes()).hexdigest()
 
     # 1. 基线：编译运行未改动的真实 task_main.c + Motor.c + zyf_pid.c
-    base, base_stderr = _compile_and_run_balance_car_c(tmp_path / "baseline")
+    base, base_stderr = _compile_and_run_balance_car_c(tmp_path / "baseline", balance_zip, host_cc)
     assert "fabs" in base_stderr
     assert "Sudu_PID" in base_stderr
     assert "pwm_zhuan" in base_stderr
@@ -256,7 +246,7 @@ def test_s1_real_c_compilation_replay_and_source_mutations(tmp_path: Path) -> No
     assert c5["over_80deg_85"]["else_if_80deg_skipped"] is True
     assert c5["over_80deg_85"]["first_two_zero_brake"] is True
     assert c5["over_80deg_85"]["write_count"] >= 2
-    if Path(_find_host_cc()).stem.lower().startswith("clang"):
+    if Path(host_cc).stem.lower().startswith("clang"):
         # 单编译器（clang -O0）观测记录：无值返回后控制流仍继续覆写两次电机，不可外推至其他编译器/优化级
         assert c5["over_15deg_25"]["overwritten_after_zero"] is True
         assert c5["over_80deg_85"]["overwritten_after_zero"] is True
@@ -270,7 +260,7 @@ def test_s1_real_c_compilation_replay_and_source_mutations(tmp_path: Path) -> No
         target.write_text(text.replace(old, "p->Out = 99999.0f;"), encoding="utf-8")
 
     mut_unused, _ = _compile_and_run_balance_car_c(
-        tmp_path / "mut_unused_pid", mutate_fn=_mutate_unused_pid_update
+        tmp_path / "mut_unused_pid", balance_zip, host_cc, mutate_fn=_mutate_unused_pid_update
     )
     assert _strip_ub_values(mut_unused) == _strip_ub_values(base)
 
@@ -283,7 +273,7 @@ def test_s1_real_c_compilation_replay_and_source_mutations(tmp_path: Path) -> No
         target.write_text(text.replace(old, ".Kp = 45.0,", 1), encoding="utf-8")
 
     mut_active, _ = _compile_and_run_balance_car_c(
-        tmp_path / "mut_active_kp", mutate_fn=_mutate_active_zhili_kp
+        tmp_path / "mut_active_kp", balance_zip, host_cc, mutate_fn=_mutate_active_zhili_kp
     )
     assert mut_active["c1_normal"]["zhili_out"] == -44  # delta = -5
     assert mut_active["c1_normal"]["pwm1"] == -154
@@ -293,8 +283,8 @@ def test_s1_real_c_compilation_replay_and_source_mutations(tmp_path: Path) -> No
     assert mut_active["c3_motor_clamp_direct"] == base["c3_motor_clamp_direct"]  # Motor.c unaffected
 
     # 4. 确认原压缩包只读未动
-    sha_after = hashlib.sha256(BALANCE_ZIP.read_bytes()).hexdigest()
-    assert sha_after == BALANCE_ZIP_SHA256
+    sha_after = hashlib.sha256(balance_zip.read_bytes()).hexdigest()
+    assert sha_after == sha_before
 
 
 # ---------------------------------------------------------------------------

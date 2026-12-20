@@ -1,0 +1,6 @@
+set(DEFINES GD32F30X_HD)
+set(LAYOUT -Wl,--defsym,rom_bytes=262144 -Wl,--defsym,ram_bytes=49152)
+list(APPEND INCLUDES "${SDK}/Include" "${SDK}/Firmware/Peripherals/inc" "${CORE}")
+foreach(unit rcu gpio usart)
+    list(APPEND VENDOR "${SDK}/Firmware/Peripherals/src/gd32f30x_${unit}.c")
+endforeach()

@@ -1,0 +1,11 @@
+
+[SCHFIRM] DockV2 STM32F103C8T6 SelfTest Start
+CLK sys=72000000 apb1=36000000 HSE_PLL VERIFIED
+FLASH jedec=0xEF4017 st=0 PASS
+FLASH_RW BLOCKED (test sector range unconfirmed)
+SHT30 status=0 temp_c100=2500 rh_c100=5000 PASS
+I2C_FAULT SKIPPED (fault injection not enabled)
+PWM_ADC pa0=2048[2048,2048,2048] s25=1023 s50=2047 s75=3071 st=0 PASS
+CAN1_LOOPBACK st=0 id=0x321 dlc=8 PASS
+CAN1_TIMING clk_verified=1 loop_data=OK cfg_bps=500000 target_bps=500000 actual_bus_bps=UNVERIFIED TARGET_MET
+[SCHFIRM] SelfTest Overall=BLOCKED executed=4/6 blocked=1 skipped=1
