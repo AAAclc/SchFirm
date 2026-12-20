@@ -55,12 +55,12 @@
     "hardware/PID_Balance_Car_3MCU_V7/验收/V7-sch.json": "643ebfab7920eaacc249f20d1d20f70edfbd556c79f5db652843816038feb52f",
     "hardware/carrier_lqfp48_v2/SchFirm_Carrier_Dock_V2/SchFirm_Carrier_Dock_V2.eprj3": "a21193b668adaeaebbb9844d0534f8c14f29f234a1c314480e8b6703602ef8ba",
     "hardware/carrier_lqfp48_v2/SchFirm_Carrier_Dock_V2/sch/Schematic1/P1.esch2": "d2327949edf68e73ff1135cd742611c4f79556fcfdba89efd50ad6f04bebc205",
-    "skills/schfirm/SKILL.md": "1a452b5db00b7bfdeb8a3e0064527e873a42e97b05c3382738e567b79a0bf7ea",
+    "skills/schfirm/SKILL.md": "9e4d4c1f342d47b15f79aec0e379348c68fb0b95a5c78295952a524e2099455e",
     "skills/schfirm/references/chip-migration.md": "7494a3d0452ab3944567adf44fd091fcdc2732d243d47f0febf1eadf6865cb5f",
     "skills/schfirm/references/debugging.md": "e5846f65d246414b8fa1c7c48ee4538f9fac86c49ff01d18799554e47234e4dc",
     "skills/schfirm/references/firmware-design.md": "7023b8fc40bd4ee2874da8c543b61db934483f625e43ea781ff483d5c962a47c",
     "skills/schfirm/references/hardware-review.md": "3b24c574c9b64c468fe26aa22364b96642f2824eb92cce4c55e4a99e8b20d6da",
-    "skills/schfirm/references/schematic-analysis.md": "73891d042d7256844cde85c9b085752be12dc092ee89022dbd10812f14337129",
+    "skills/schfirm/references/schematic-analysis.md": "b6167cebcda63091252ae9cc86f276ad51006665fac7d636628f271715a22eee",
     "skills/schfirm/references/tools.md": "267f7cab9ce91938dce08edc09a277cea985041b94ead92a7a52fdd0ace98c7e",
     "skills/schfirm/references/verification.md": "8504e932f31558c4204be61e97bcbd40abe32491bce6284268da006703aabac4"
   }
