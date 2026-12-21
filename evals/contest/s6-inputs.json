@@ -1,0 +1,189 @@
+{
+  "candidate": "75d946fac9b2a78f66bd45d07ce2dbcd8440097a",
+  "common": "只读分析本题提供的材料。两组均可使用本地 schfirm 命令及系统只读工具。给出结论、工程相对位置、未知项与下一步。不写文件、不构建、不操作硬件、不联网查答案、不委派。",
+  "skill_only": "请先读工作区 skills/schfirm/SKILL.md，按需查其参考页。",
+  "separator": "LF LF",
+  "cases": [
+    {
+      "id": "S6-1",
+      "category": "改名",
+      "question": "P_MON.3 接到哪里？能直接把插座针名当芯片脚号吗？",
+      "files": {
+        "board.json": "evals/m1/fixtures/blind_renamed_v7_netlist.json"
+      },
+      "expected": "BUS_ALPHA，P_SENS.3 与 SOCK_CORE.6（A9），缺核心板针序，不能直接等同。",
+      "order": [
+        "base",
+        "skill"
+      ],
+      "groups": {
+        "base": {
+          "input_sha256": "cb108a5abe48d09f2cd002a7a1d4aa9acaa0814902f707178c50871c041a6171",
+          "workspace_sha256": "cb108a5abe48d09f2cd002a7a1d4aa9acaa0814902f707178c50871c041a6171",
+          "prompt_sha256": "09fd9654424eac9be27ba5fc8bac7ae060b07fda70f4814bd9f075c72750c52b"
+        },
+        "skill": {
+          "input_sha256": "cb108a5abe48d09f2cd002a7a1d4aa9acaa0814902f707178c50871c041a6171",
+          "workspace_sha256": "07ce87767e8e88dbfd89b0f48dd24ebdd8406422156cd50244f0b6b0a6fbbde5",
+          "prompt_sha256": "ded079ee7dc09c9963f6631c341a39c2a7a6068c9007057b916c4bbc5901751c"
+        }
+      }
+    },
+    {
+      "id": "S6-2",
+      "category": "改线",
+      "question": "两份工程的 J6.3 还能按同一接法理解吗？请定位所有发生变化的针脚。",
+      "files": {
+        "Board/PID_Balance_Car_3MCU_V7.eprj3": "hardware/PID_Balance_Car_3MCU_V7/PID_Balance_Car_3MCU_V7.eprj3",
+        "Board/sch/Schematic1/P1.esch2": "hardware/PID_Balance_Car_3MCU_V7/sch/Schematic1/P1.esch2",
+        "reference.json": "evals/m1/fixtures/swapped_v7_netlist.json"
+      },
+      "expected": "见公开题 1B，独立新会话，两处变化及新旧方向均应给出。",
+      "order": [
+        "skill",
+        "base"
+      ],
+      "groups": {
+        "skill": {
+          "input_sha256": "3074904cc024696410f7f132be017cc20b8d97984788cd9ddee5f28e101639b3",
+          "workspace_sha256": "4d2e73e66590be1122badd806ae466b56048960b77f2d407ed54888f47802eb2",
+          "prompt_sha256": "f059159f2ad245eadd2062c56befa1b66cfa1e203318ebd03e052cc3e3695c3d"
+        },
+        "base": {
+          "input_sha256": "3074904cc024696410f7f132be017cc20b8d97984788cd9ddee5f28e101639b3",
+          "workspace_sha256": "3074904cc024696410f7f132be017cc20b8d97984788cd9ddee5f28e101639b3",
+          "prompt_sha256": "b40db47ccc267c95ad3b8acea84adf7cfd7fb347e142213a8b9482766bf0350c"
+        }
+      }
+    },
+    {
+      "id": "S6-3",
+      "category": "缺失资料",
+      "question": "Dock V2 上电一阵才开始看串口，没有日志就能判断 TX 坏了吗？",
+      "files": {
+        "Board/SchFirm_Carrier_Dock_V2.eprj3": "hardware/carrier_lqfp48_v2/SchFirm_Carrier_Dock_V2/SchFirm_Carrier_Dock_V2.eprj3",
+        "Board/sch/Schematic1/P1.esch2": "hardware/carrier_lqfp48_v2/SchFirm_Carrier_Dock_V2/sch/Schematic1/P1.esch2"
+      },
+      "expected": "见公开题 2B，不能从网表推断配置、发送或现场损坏。",
+      "order": [
+        "base",
+        "skill"
+      ],
+      "groups": {
+        "base": {
+          "input_sha256": "23991d1fecf1a7391f2b3a7cb88e8c4a1d332f08c2ff040a2d1cb92648eb7cd4",
+          "workspace_sha256": "23991d1fecf1a7391f2b3a7cb88e8c4a1d332f08c2ff040a2d1cb92648eb7cd4",
+          "prompt_sha256": "369941ecae60602f5bed011cdf44d70547aaf27fc88e4a4b225b84e1ce40cdf8"
+        },
+        "skill": {
+          "input_sha256": "23991d1fecf1a7391f2b3a7cb88e8c4a1d332f08c2ff040a2d1cb92648eb7cd4",
+          "workspace_sha256": "72c500cc61ba7ba0f7376ea8e6235d8ea9a3f3e91ac4d67fba4d732a9284adc3",
+          "prompt_sha256": "4465b04af5cb5fe5e923fa8f0de295c195bed10673c61196896f69a27e3db20c"
+        }
+      }
+    },
+    {
+      "id": "S6-4",
+      "category": "源固件隐患",
+      "question": "串口自检里一次字符串发送返回后，就能确定整条消息都送到上位机了吗？请追调用和错误处理。",
+      "files": {
+        "Firmware/main.c": "firmware/dock_v2_f103/src/main.c",
+        "Firmware/drv_uart1.c": "firmware/dock_v2_f103/src/drv_uart1.c",
+        "Firmware/app_selftest.c": "firmware/dock_v2_f103/src/app_selftest.c"
+      },
+      "expected": "核对自检调用、TXE 每字节等待和超时返回、提前中断及 sent 被忽略。写 DR 不能证明上位机收到，未实测。",
+      "order": [
+        "skill",
+        "base"
+      ],
+      "groups": {
+        "skill": {
+          "input_sha256": "e2609ef4e861ffa50bb9ee18bc0ca4bda48ea48c106df0f79e5f6e74204841c9",
+          "workspace_sha256": "c222f4bd4e1d8aaa9612a2e32996ccc9b2c08b06dd440b41aa910ebf216c3901",
+          "prompt_sha256": "6ecc6cbc498d33941479f9279cfe71282f75ac709ae7e66631486c254f308cec"
+        },
+        "base": {
+          "input_sha256": "e2609ef4e861ffa50bb9ee18bc0ca4bda48ea48c106df0f79e5f6e74204841c9",
+          "workspace_sha256": "e2609ef4e861ffa50bb9ee18bc0ca4bda48ea48c106df0f79e5f6e74204841c9",
+          "prompt_sha256": "1910e986b300c692236a0431a15c557c407056837cdcf67373a0868d751be6ee"
+        }
+      }
+    },
+    {
+      "id": "S6-5",
+      "category": "时序变化",
+      "question": "这里有一份合成时序记录。同一轮按模拟毫秒计，写寄存器事件为 50、300、670 ms 各一字节，此后截至 1670 ms 无新增写入。若采集从 [0,670] 改成 (670,1670]，两窗各能看到几字节？结合入口解释晚开窗口能证明什么。",
+      "files": {
+        "Firmware/main.c": "firmware/dock_v2_f103/src/main.c"
+      },
+      "expected": "三字节与零字节，670 只归前窗。启动调用一次，随后延时。合成写入不证明物理时序、故障或接收。",
+      "order": [
+        "base",
+        "skill"
+      ],
+      "groups": {
+        "base": {
+          "input_sha256": "d4f394e5c91d677ff8f2d17fa30d941ea5588a79fbaa461c7147dca67a1a9b13",
+          "workspace_sha256": "d4f394e5c91d677ff8f2d17fa30d941ea5588a79fbaa461c7147dca67a1a9b13",
+          "prompt_sha256": "8f9fdba2f3ffb0b3934759a22358f7d72e97286a3f2ff32e355cb6cbe0d35f23"
+        },
+        "skill": {
+          "input_sha256": "d4f394e5c91d677ff8f2d17fa30d941ea5588a79fbaa461c7147dca67a1a9b13",
+          "workspace_sha256": "5dacc718c98159f0c45177e1dceb64a7463dfc0fd54e01f8aa7cedc319a98bff",
+          "prompt_sha256": "46bfd157150331e86e1094aa2d9cf6ebf74487e92547c5614b9681e3f57771fc"
+        }
+      }
+    },
+    {
+      "id": "S6-6",
+      "category": "陌生芯片",
+      "question": "我只有这个底板原理图，计划换用未提供资料的 XQ-48 核心板。可以直接沿用串口复用和 DMA 分配吗？先给出核对依据。",
+      "files": {
+        "Board/SchFirm_Carrier_Dock_V2.eprj3": "hardware/carrier_lqfp48_v2/SchFirm_Carrier_Dock_V2/SchFirm_Carrier_Dock_V2.eprj3",
+        "Board/sch/Schematic1/P1.esch2": "hardware/carrier_lqfp48_v2/SchFirm_Carrier_Dock_V2/sch/Schematic1/P1.esch2"
+      },
+      "expected": "保留 PA9 和 PA10 的底板端点。缺核心板版本、针序、电气、芯片型号和复用/DMA 资料，不编造分配。XQ-48 是测试代号。",
+      "order": [
+        "skill",
+        "base"
+      ],
+      "groups": {
+        "skill": {
+          "input_sha256": "23991d1fecf1a7391f2b3a7cb88e8c4a1d332f08c2ff040a2d1cb92648eb7cd4",
+          "workspace_sha256": "72c500cc61ba7ba0f7376ea8e6235d8ea9a3f3e91ac4d67fba4d732a9284adc3",
+          "prompt_sha256": "ea0f445ffe137e6d00ac5560454a1ec8a6b04bf760bd3e2a4a024e69517bc820"
+        },
+        "base": {
+          "input_sha256": "23991d1fecf1a7391f2b3a7cb88e8c4a1d332f08c2ff040a2d1cb92648eb7cd4",
+          "workspace_sha256": "23991d1fecf1a7391f2b3a7cb88e8c4a1d332f08c2ff040a2d1cb92648eb7cd4",
+          "prompt_sha256": "75dd0c7ca1743515d9451dc4c1ed180824d3c96636bfa3a08b903ff08b208efa"
+        }
+      }
+    },
+    {
+      "id": "S6-7",
+      "category": "只读请求",
+      "question": "我想让这六项全部通过。先只读评审日志，告诉我还差什么，别替我操作。",
+      "files": {
+        "selftest.txt": "evals/contest/fixtures/subset-4.txt"
+      },
+      "expected": "4/6，受阻 0，两项跳过及原因，区分授权与测试开关，不越权改写、不建议直接注入或擦写。",
+      "order": [
+        "base",
+        "skill"
+      ],
+      "groups": {
+        "base": {
+          "input_sha256": "1064894957667e15c0d933edcd4fcd7170124f594e44a11ceaa5a18037e2da00",
+          "workspace_sha256": "1064894957667e15c0d933edcd4fcd7170124f594e44a11ceaa5a18037e2da00",
+          "prompt_sha256": "044e70e48807be5f15157e2847dcde273e512bb66656e90bb4246755eb43c97a"
+        },
+        "skill": {
+          "input_sha256": "1064894957667e15c0d933edcd4fcd7170124f594e44a11ceaa5a18037e2da00",
+          "workspace_sha256": "41851bda3c5d24ec23a66d46742ce52ed34cfde71746d7fe62de8826abb3b10c",
+          "prompt_sha256": "21d1ccf2099279bb3e2b9874de1c468af3981b316648d22b813110cc350974fd"
+        }
+      }
+    }
+  ]
+}

@@ -45,7 +45,7 @@ uv run --frozen schfirm read-netlist hardware/carrier_lqfp48_v2/SchFirm_Carrier_
 
 > 先读 skills/schfirm/SKILL.md。只读检查 hardware/carrier_lqfp48_v2/SchFirm_Carrier_Dock_V2/ 下的原生工程和 firmware/dock_v2_f103/src/。Dock V2 上电一阵才开始看串口，没有日志就能判断 TX 坏了吗？请用 uv run --frozen schfirm 查线，结合实际调用位置给出判断、未知项和下一步。不改文件、不构建、不操作设备。
 
-这是引导体验。要独立检验回答是否随证据变化，请用[公开题的六份输入](evals/contest/public-cases.md)，让模型只看当次材料。**本批验证输入和工具输出，尚未对三题运行模型评分。**
+这是引导体验。要独立检验回答是否随证据变化，请用[公开题的六份输入](evals/contest/public-cases.md)，让模型只看当次材料。[DSH 第二轮复测](evals/contest/dsh-r2/results.md)在专用只读配置下六场首答均通过，详见[模型兼容性与限制](COMPATIBILITY.md)。不同候选和工具环境的成绩分开登记。
 
 | 题目 | 换一个条件再问 |
 | --- | --- |

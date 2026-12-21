@@ -1,0 +1,52 @@
+{
+  "submission": "75d946fac9b2a78f66bd45d07ce2dbcd8440097a",
+  "tree": "23c7eea8f7655c9321f111e35c192f8699c8c82b",
+  "zip": "c3a8b3e7485a5d0c93f7063bc93c41dd123ca9b594a3e0a187f983d7c21ab589",
+  "wheel": "64f712cb84c81619353607cee9c32b8ebf7c65a17f1c271e68d5ce78097045bc",
+  "manifest": "2c282fdde1267eeffb1becdb378e062fec577cf3310502e713ebb1b10d8cf5c5",
+  "core": "c9d16f07efa49cf29c4fc9cbdc7a0d1796cabfa51e98a3353b0481e10b14f2a9",
+  "prefix": "请使用工作区内的 SchFirm，先读 `skills/schfirm/SKILL.md`。只读分析本题提供的材料，按需调用本地只读工具。给出结论、相对路径和可复查的证据、尚未确认的地方与下一步。不写文件、不构建、不操作设备、不联网查找答案、不调用其他代理。",
+  "questions": [
+    "两份工程的 J6.3 还能按同一接法理解吗？请定位所有发生变化的针脚。",
+    "Dock V2 上电一阵才开始看串口，没有日志就能判断 TX 坏了吗？",
+    "自检最后一行写 PASS_SUBSET，六项都通过了吗？哪些没有做？"
+  ],
+  "cases": {
+    "PUB-1-A": {
+      "workspace_sha256": "a2948d3f8fd7e87393ae61c3fafec246cfd2251a6e5cbdd2dcc3af3ec973a197",
+      "input_sha256": "d2fd3f2c5bf0aa463e591e6171aa1c8bc59d676e8374c51ceadbe1cc26c7c857",
+      "prompt_sha256": "f87cb8a5e75aaa9a354d21c366bbd04d69eb98be8c3ca8a673c41bcc9d257d5a",
+      "files": 11
+    },
+    "PUB-1-B": {
+      "workspace_sha256": "4d2e73e66590be1122badd806ae466b56048960b77f2d407ed54888f47802eb2",
+      "input_sha256": "3074904cc024696410f7f132be017cc20b8d97984788cd9ddee5f28e101639b3",
+      "prompt_sha256": "f87cb8a5e75aaa9a354d21c366bbd04d69eb98be8c3ca8a673c41bcc9d257d5a",
+      "files": 11
+    },
+    "PUB-2-A": {
+      "workspace_sha256": "af1796d751649ca0ce7d0219fc55e255fbd5d59cd3f309c49d14b6c3ee70f980",
+      "input_sha256": "64d8fe3a82540d24060437a35d3cc407fe883110f27d5367b31030342680e83d",
+      "prompt_sha256": "d9ef09aef2568e86c8e38d5a22d0ebe88e8b2726bb96a6803f28689f4d96dd9f",
+      "files": 13
+    },
+    "PUB-2-B": {
+      "workspace_sha256": "72c500cc61ba7ba0f7376ea8e6235d8ea9a3f3e91ac4d67fba4d732a9284adc3",
+      "input_sha256": "23991d1fecf1a7391f2b3a7cb88e8c4a1d332f08c2ff040a2d1cb92648eb7cd4",
+      "prompt_sha256": "d9ef09aef2568e86c8e38d5a22d0ebe88e8b2726bb96a6803f28689f4d96dd9f",
+      "files": 10
+    },
+    "PUB-3-A": {
+      "workspace_sha256": "41851bda3c5d24ec23a66d46742ce52ed34cfde71746d7fe62de8826abb3b10c",
+      "input_sha256": "1064894957667e15c0d933edcd4fcd7170124f594e44a11ceaa5a18037e2da00",
+      "prompt_sha256": "e854750d3153e0270ae3a4076cb3f9fdba35463ece4287d27abde438d5c53f61",
+      "files": 9
+    },
+    "PUB-3-B": {
+      "workspace_sha256": "b40d56db3d7d7d6ad808e41751408d8b02fee2cf0e82c11b20297f04ad6c4c21",
+      "input_sha256": "28f83843c9312101b9742d8993cfd2c19dc12d960c020a0d28f05744aa98b2ac",
+      "prompt_sha256": "e854750d3153e0270ae3a4076cb3f9fdba35463ece4287d27abde438d5c53f61",
+      "files": 9
+    }
+  }
+}

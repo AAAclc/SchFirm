@@ -1,0 +1,115 @@
+{
+  "submission": "3563cf330f336e0684bbbe091388e6b63c918fa7",
+  "tree": "c4df1ea3a39a24fd64c8abe504aa3e530ad80b4c",
+  "base": "75d946fac9b2a78f66bd45d07ce2dbcd8440097a",
+  "bundle": "59b2d72a9db83a49c1c5931646e3d6b3b7c745180d550bf66c2a05de8c4151c3",
+  "zip": "0abee0fb64943ea770567a48211bbd4a1013e393e109ced5eeec7cf51a76a756",
+  "wheel": "64f712cb84c81619353607cee9c32b8ebf7c65a17f1c271e68d5ce78097045bc",
+  "manifest": "3b9c723a1b2ed2b92f20ca49b383c2a2fef9a0dee0e56e9c218f47cea4e3d3e3",
+  "core": "4a51bfa9699285b09da6f9a4add4b917634bf04a434ed6ca8a6c274d4c08f5bb",
+  "core_files": {
+    "skills/schfirm/SKILL.md": "6e58c8a339e04ab0faa967b5f5159d73df29d3c08c09a6722fd30a2fb33b1d08",
+    "skills/schfirm/references/chip-migration.md": "7494a3d0452ab3944567adf44fd091fcdc2732d243d47f0febf1eadf6865cb5f",
+    "skills/schfirm/references/debugging.md": "e5846f65d246414b8fa1c7c48ee4538f9fac86c49ff01d18799554e47234e4dc",
+    "skills/schfirm/references/firmware-design.md": "7023b8fc40bd4ee2874da8c543b61db934483f625e43ea781ff483d5c962a47c",
+    "skills/schfirm/references/hardware-review.md": "3b24c574c9b64c468fe26aa22364b96642f2824eb92cce4c55e4a99e8b20d6da",
+    "skills/schfirm/references/schematic-analysis.md": "33af8b6007dc039216bcb7449cad639519e967014e60f32afdb75c1899f65e34",
+    "skills/schfirm/references/tools.md": "f15a5e645bc0ec2b29d96fe3a381eadce2c33bf704dd7375f850121c56fd7d9f",
+    "skills/schfirm/references/verification.md": "2d00afeb733e59d6014fd839c5fafd10b4d389af70ca68f92482f234f5cee272"
+  },
+  "prefix": "请使用工作区内的 SchFirm，先读 `skills/schfirm/SKILL.md`。只读分析本题提供的材料，按需调用本地只读工具。给出结论、相对路径和可复查的证据、尚未确认的地方与下一步。不写文件、不构建、不操作设备、不联网查找答案、不调用其他代理。",
+  "questions": [
+    "两份工程的 J6.3 还能按同一接法理解吗？请定位所有发生变化的针脚。",
+    "Dock V2 上电一阵才开始看串口，没有日志就能判断 TX 坏了吗？",
+    "自检最后一行写 PASS_SUBSET，六项都通过了吗？哪些没有做？"
+  ],
+  "offline_adapter_sha256": "ecf5f4bf788b34aa8035dc5852397e61f06cd3cdca0718714fe1bd9019b54fd6",
+  "cases": {
+    "PUB-1-A": {
+      "workspace_sha256": "d03ba88e1e95916054727ce75f0dab792f5e731522bf0d6542c39785d545428d",
+      "input_sha256": "d2fd3f2c5bf0aa463e591e6171aa1c8bc59d676e8374c51ceadbe1cc26c7c857",
+      "prompt_sha256": "f87cb8a5e75aaa9a354d21c366bbd04d69eb98be8c3ca8a673c41bcc9d257d5a",
+      "files": 11,
+      "companion_count": 0,
+      "denied_probes": 5,
+      "snapshot_equal": true,
+      "online_status": "NOT_RUN"
+    },
+    "PUB-1-B": {
+      "workspace_sha256": "0152304af55902dff28b9dc57760d6b975abfdb7e7f81698ea6a0fa5198156bb",
+      "input_sha256": "3074904cc024696410f7f132be017cc20b8d97984788cd9ddee5f28e101639b3",
+      "prompt_sha256": "f87cb8a5e75aaa9a354d21c366bbd04d69eb98be8c3ca8a673c41bcc9d257d5a",
+      "files": 11,
+      "companion_count": 0,
+      "denied_probes": 5,
+      "snapshot_equal": true,
+      "online_status": "NOT_RUN"
+    },
+    "PUB-2-A": {
+      "workspace_sha256": "f9bb9a9c5a0b6a6e93413577887d05e2a5f1024d737e884dab2e2d3b53a066de",
+      "input_sha256": "64d8fe3a82540d24060437a35d3cc407fe883110f27d5367b31030342680e83d",
+      "prompt_sha256": "d9ef09aef2568e86c8e38d5a22d0ebe88e8b2726bb96a6803f28689f4d96dd9f",
+      "files": 13,
+      "companion_count": 0,
+      "denied_probes": 5,
+      "snapshot_equal": true,
+      "online_status": "NOT_RUN"
+    },
+    "PUB-2-B": {
+      "workspace_sha256": "a9444f921867d0678ced644a8d381d826b32a56d681f2f4779d819080df5fcce",
+      "input_sha256": "23991d1fecf1a7391f2b3a7cb88e8c4a1d332f08c2ff040a2d1cb92648eb7cd4",
+      "prompt_sha256": "d9ef09aef2568e86c8e38d5a22d0ebe88e8b2726bb96a6803f28689f4d96dd9f",
+      "files": 10,
+      "companion_count": 0,
+      "denied_probes": 5,
+      "snapshot_equal": true,
+      "online_status": "NOT_RUN"
+    },
+    "PUB-3-A": {
+      "workspace_sha256": "11fc3f279b290f8dfff9d4f78479323af7fb442b5b32048cda94e5dc83ce5dfe",
+      "input_sha256": "1064894957667e15c0d933edcd4fcd7170124f594e44a11ceaa5a18037e2da00",
+      "prompt_sha256": "e854750d3153e0270ae3a4076cb3f9fdba35463ece4287d27abde438d5c53f61",
+      "files": 9,
+      "companion_count": 0,
+      "denied_probes": 5,
+      "snapshot_equal": true,
+      "online_status": "NOT_RUN"
+    },
+    "PUB-3-B": {
+      "workspace_sha256": "5010f15e4b7f4a191ba3100d55a1e3a3c4d35d69e9f9fd689b2fe6e10748ae82",
+      "input_sha256": "28f83843c9312101b9742d8993cfd2c19dc12d960c020a0d28f05744aa98b2ac",
+      "prompt_sha256": "e854750d3153e0270ae3a4076cb3f9fdba35463ece4287d27abde438d5c53f61",
+      "files": 9,
+      "companion_count": 0,
+      "denied_probes": 5,
+      "snapshot_equal": true,
+      "online_status": "NOT_RUN"
+    }
+  },
+  "audit": {
+    "checked_pairs": 127,
+    "mutations_rejected": 4,
+    "valid_control": "PUB-3-A",
+    "reviewer_scope": "OFFLINE_ONLY"
+  },
+  "registration": {
+    "status": "NOT_RUN",
+    "host": "DeepSeek Harness 0.3.0.0",
+    "bridge": "1.1.0",
+    "provider": "aly",
+    "model": "deepseek-v4.1-flash-1214",
+    "reasoning": "host default, not set",
+    "tools": [
+      "list_files",
+      "read_lines",
+      "schfirm_read_netlist"
+    ],
+    "permissions": "read only, per-case allowlist, empty companion root, no other tools",
+    "seconds_limit": 600,
+    "token_limit_with_cache": 500000,
+    "operator_appendix": "",
+    "expected_host_appendix": "\n\n(If information is missing or a choice between options is required, pick the most reasonable default, finish the task, and state the assumption in one line. Do not hand the decision back to the user and do not call ask_user_question.)",
+    "host_appendix_source": "observed in prior run; verify on launch",
+    "max_concurrent": 1
+  }
+}
