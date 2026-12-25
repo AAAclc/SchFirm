@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import re
 import shutil
 import sys
+import xml.etree.ElementTree as ET
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -25,7 +28,11 @@ from schfirm.netlist import (
     trace_endpoint,
     trace_net,
 )
-from schfirm.resource_check import check_mcu_resources_file
+from schfirm.resource_check import (
+    check_mcu_resources_file,
+    check_mcu_resources_from_ioc,
+    redact_obj_paths,
+)
 from schfirm.skills_bridge import (
     discover_workspace_readonly,
     inspect_companion_skills,
@@ -35,12 +42,9 @@ from schfirm.v3_log import parse_v3_log_file
 KNOWN_TOOL_FALLBACKS: dict[str, list[str]] = {
     "lceda-pro": [
         "C:/Program Files/lceda-pro/lceda-pro.exe",
-        "D:/嘉立创EDA/lceda-pro/lceda-pro.exe",
     ],
     "UV4": [
         "C:/Keil_v5/UV4/UV4.exe",
-        "D:/Keil_v5/UV4/UV4.exe",
-        "D:/keil/UV4/UV4.exe",
     ],
     "JLink": [
         "C:/Program Files/SEGGER/JLink/JLink.exe",
@@ -48,28 +52,28 @@ KNOWN_TOOL_FALLBACKS: dict[str, list[str]] = {
     ],
     "WCHISPTool": [
         "C:/WCHISPTool/WCHISPTool.exe",
-        "D:/WCHISPTool/WCHISPTool.exe",
     ],
     "riscv-none-embed-gcc": [
         "C:/MounRiver/MounRiver_Studio/toolchain/RISC-V Embedded GCC/bin/riscv-none-embed-gcc.exe",
-        "D:/MounRiver/MounRiver_Studio/toolchain/RISC-V Embedded GCC/bin/riscv-none-embed-gcc.exe",
-        "D:/MRS_Community/toolchain/RISC-V Embedded GCC/bin/riscv-none-embed-gcc.exe",
     ],
     "riscv-none-elf-gcc": [
         "C:/MounRiver/MounRiver_Studio2/resources/app/resources/win32/components/WCH/Toolchain/RISC-V Embedded GCC12/bin/riscv-none-elf-gcc.exe",
-        "D:/MounRiver/MounRiver_Studio2/resources/app/resources/win32/components/WCH/Toolchain/RISC-V Embedded GCC12/bin/riscv-none-elf-gcc.exe",
     ],
 }
 
 TASK_TOOL_PROBES: dict[str, list[str]] = {
     "schematic": ["lceda-pro", "easyeda"],
     "build": [
+        "stm32cubemx",
+        "stm32cubeide",
+        "stm32cubeclt",
         "arm-none-eabi-gcc",
+        "make",
+        "stm32cube_firmware",
         "riscv-none-embed-gcc",
         "riscv-none-elf-gcc",
         "cmake",
         "ninja",
-        "mingw32-make",
         "UV4",
         "unify_builder",
         "cppcheck",
@@ -86,6 +90,319 @@ TASK_TOOL_PROBES: dict[str, list[str]] = {
         "embedded-debugger-mcp",
     ],
 }
+
+_FW_DIR_RE = re.compile(
+    r"^STM32Cube[_ ]FW[_ ]([A-Za-z0-9]+)[_ ]V?([0-9]+(?:\.[0-9]+)*)$", re.IGNORECASE
+)
+
+
+def _read_st_uninstall_entries() -> list[dict[str, str]]:
+    if os.name != "nt":
+        return []
+    import winreg
+
+    out: list[dict[str, str]] = []
+    wanted = re.compile(r"(?i)stm32cube|cubemx|cubeide|cubeclt")
+    roots = (
+        (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
+        (
+            winreg.HKEY_LOCAL_MACHINE,
+            r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
+        ),
+        (winreg.HKEY_CURRENT_USER, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
+    )
+    for root, subkey in roots:
+        try:
+            with winreg.OpenKey(root, subkey) as parent:
+                for idx in range(winreg.QueryInfoKey(parent)[0]):
+                    try:
+                        cname = winreg.EnumKey(parent, idx)
+                        with winreg.OpenKey(parent, cname) as key:
+                            vals: dict[str, str] = {"key": cname}
+                            for field in ("DisplayName", "DisplayVersion", "InstallLocation", "DisplayIcon"):
+                                try:
+                                    v, _ = winreg.QueryValueEx(key, field)
+                                    vals[field] = str(v).strip().strip('"') if v is not None else ""
+                                except OSError:
+                                    vals[field] = ""
+                            if wanted.search(cname) or wanted.search(vals["DisplayName"]):
+                                out.append(vals)
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+    return out
+
+
+def _locate_st_env() -> dict[str, dict[str, Any]]:
+    """Discover STM32CubeMX, CubeIDE, CubeCLT, Make, Arm GCC, and firmware without hardcoded user paths."""
+    reg = _read_st_uninstall_entries()
+    details: dict[str, dict[str, Any]] = {}
+
+    # 1. STM32CubeCLT
+    clt_root: Path | None = None
+    clt_src: str | None = None
+    env_clt = os.environ.get("STM32CUBECLT_DIR", "").strip().strip('"')
+    if env_clt and Path(env_clt).is_dir():
+        clt_root, clt_src = Path(env_clt), "env"
+    if clt_root is None:
+        for item in reg:
+            if "cubeclt" in (item["key"] + " " + item["DisplayName"]).lower():
+                loc = item["InstallLocation"]
+                if loc and Path(loc).is_dir():
+                    clt_root, clt_src = Path(loc), "registry"
+                    break
+    if clt_root is None:
+        for base in (Path("C:/ST"), Path("/opt/st")):
+            if base.is_dir():
+                cands = sorted(
+                    (c for c in base.iterdir() if c.is_dir() and "cubeclt" in c.name.lower()),
+                    reverse=True,
+                )
+                if cands:
+                    clt_root, clt_src = cands[0], "common_location"
+                    break
+    details["stm32cubeclt"] = {
+        "state": "installed" if clt_root else "not_found",
+        "source": clt_src,
+        "path": clt_root.as_posix() if clt_root else None,
+        "end_to_end_verified": False,
+    }
+
+    # 2. STM32CubeMX
+    mx_exe: Path | None = None
+    mx_src: str | None = None
+    mx_reg_ver: str | None = None
+    for item in reg:
+        if "cubemx" in (item["key"] + " " + item["DisplayName"]).lower() and item["DisplayVersion"]:
+            mx_reg_ver = item["DisplayVersion"]
+            break
+    on_path = shutil.which("STM32CubeMX") or shutil.which("stm32cubemx")
+    if on_path:
+        mx_exe, mx_src = Path(on_path), "path"
+    else:
+        cands: list[Path] = []
+        if os.name == "nt":
+            rel = Path("STMicroelectronics/STM32Cube/STM32CubeMX/STM32CubeMX.exe")
+            for k in ("ProgramFiles", "ProgramFiles(x86)"):
+                v = os.environ.get(k, "").strip().strip('"')
+                if v:
+                    cands.append(Path(v) / rel)
+            for item in reg:
+                if "cubemx" in (item["key"] + " " + item["DisplayName"]).lower():
+                    icon = item["DisplayIcon"].split(",")[0].strip().strip('"')
+                    if icon:
+                        cands.append(Path(icon))
+                    if item["InstallLocation"]:
+                        cands.append(Path(item["InstallLocation"]) / "STM32CubeMX.exe")
+            cands.append(Path("C:/ST/STM32CubeMX/STM32CubeMX.exe"))
+        else:
+            cands.extend(
+                [
+                    Path("/usr/local/STMicroelectronics/STM32CubeMX/STM32CubeMX"),
+                    Path("/opt/STMicroelectronics/STM32CubeMX/STM32CubeMX"),
+                    Path("/Applications/STMicroelectronics/STM32CubeMX.app/Contents/MacOs/STM32CubeMX"),
+                ]
+            )
+        for cand in cands:
+            if cand.is_file():
+                mx_exe, mx_src = cand, "common_location"
+                break
+    bundled_db: str | None = None
+    if mx_exe is not None:
+        pkg_xml = mx_exe.parent / "db" / "package.xml"
+        if pkg_xml.is_file():
+            try:
+                root = ET.fromstring(pkg_xml.read_text(encoding="utf-8", errors="ignore"))
+                for elem in root.iter("PackDescription"):
+                    if elem.attrib.get("Release"):
+                        bundled_db = elem.attrib["Release"].strip()
+                        break
+            except (OSError, ET.ParseError):
+                bundled_db = None
+    details["stm32cubemx"] = {
+        "state": "discoverable" if mx_exe else ("installed" if mx_reg_ver else "not_found"),
+        "source": mx_src or ("registry" if mx_reg_ver else None),
+        "path": mx_exe.as_posix() if mx_exe else None,
+        "registered_version": mx_reg_ver,
+        "bundled_db_version": bundled_db,
+        "end_to_end_verified": False,
+    }
+
+    # 3. STM32CubeIDE
+    ide_exe: Path | None = None
+    ide_root: Path | None = None
+    ide_src: str | None = None
+    ide_path = shutil.which("stm32cubeidec") or shutil.which("stm32cubeide")
+    if ide_path:
+        ide_exe, ide_root, ide_src = Path(ide_path), Path(ide_path).parent, "path"
+    else:
+        for item in reg:
+            if "cubeide" in (item["key"] + " " + item["DisplayName"]).lower():
+                loc = item["InstallLocation"]
+                if loc and Path(loc).is_dir():
+                    ide_root, ide_src = Path(loc), "registry"
+                    for exe_name in ("stm32cubeidec.exe", "stm32cubeide.exe", "stm32cubeide"):
+                        if (ide_root / exe_name).is_file():
+                            ide_exe = ide_root / exe_name
+                            break
+                    break
+    details["stm32cubeide"] = {
+        "state": "discoverable" if ide_exe else ("installed" if ide_root else "not_found"),
+        "source": ide_src,
+        "path": (ide_exe or ide_root).as_posix() if (ide_exe or ide_root) else None,
+        "end_to_end_verified": False,
+    }
+
+    # 4. make (make / mingw32-make / gmake)
+    mk_exe: Path | None = None
+    mk_cmd: str | None = None
+    for cand_cmd in ("make", "mingw32-make", "gmake"):
+        hit = shutil.which(cand_cmd)
+        if hit:
+            mk_exe, mk_cmd = Path(hit), cand_cmd
+            break
+    details["make"] = {
+        "state": "discoverable" if mk_exe else "not_found",
+        "source": "path" if mk_exe else None,
+        "matched_command": mk_cmd,
+        "path": mk_exe.as_posix() if mk_exe else None,
+        "end_to_end_verified": False,
+    }
+
+    # 5. arm-none-eabi-gcc (PATH or CLT bundle)
+    gcc_hit = shutil.which("arm-none-eabi-gcc")
+    gcc_exe: Path | None = Path(gcc_hit) if gcc_hit else None
+    gcc_src: str | None = "path" if gcc_exe else None
+    if gcc_exe is None and clt_root is not None:
+        cand = clt_root / "GNU-tools-for-STM32" / "bin" / (
+            "arm-none-eabi-gcc.exe" if os.name == "nt" else "arm-none-eabi-gcc"
+        )
+        if cand.is_file():
+            gcc_exe, gcc_src = cand, "clt_bundle"
+    details["arm-none-eabi-gcc"] = {
+        "state": "discoverable" if gcc_exe else "not_found",
+        "source": gcc_src,
+        "path": gcc_exe.as_posix() if gcc_exe else None,
+        "end_to_end_verified": False,
+    }
+
+    # 6. STM32Cube firmware repository & DB cache (R1-P1-02: unified with standalone check_env.py priority)
+    pkgs: list[dict[str, Any]] = []
+    seen_pkgs: set[tuple[str, str, str]] = set()
+    dbs: set[str] = set()
+    if bundled_db:
+        dbs.add(bundled_db)
+
+    def _has_usable_drivers(pkg_dir: Path) -> bool:
+        drv = pkg_dir / "Drivers"
+        if not drv.is_dir():
+            return False
+        try:
+            for dp, _dns, fns in os.walk(drv):
+                for fn in fns:
+                    if fn.lower().endswith((".h", ".c")):
+                        try:
+                            if (Path(dp) / fn).stat().st_size > 0:
+                                return True
+                        except OSError:
+                            continue
+        except OSError:
+            return False
+        return False
+
+    def _add_fw_pkg(pkg_dir: Path, source: str, fallback_family: str | None = None) -> None:
+        usable_drv = _has_usable_drivers(pkg_dir)
+        m = _FW_DIR_RE.match(pkg_dir.name)
+        if m:
+            family = m.group(1).upper()
+            version = m.group(2)
+            name = pkg_dir.name
+        elif fallback_family and (pkg_dir / "Drivers").is_dir():
+            family = fallback_family.upper()
+            version = "unknown"
+            name = pkg_dir.name
+        else:
+            return
+        sig = (family, version, name)
+        if sig not in seen_pkgs:
+            seen_pkgs.add(sig)
+            pkgs.append(
+                {
+                    "name": name,
+                    "family": family,
+                    "version": version,
+                    "has_drivers": usable_drv,
+                    "source": source,
+                }
+            )
+
+    def _scan_fw_root(root_dir: Path, source: str) -> None:
+        try:
+            if not root_dir.is_dir():
+                return
+            if _FW_DIR_RE.match(root_dir.name):
+                _add_fw_pkg(root_dir, source)
+                return
+            for child in sorted(root_dir.iterdir()):
+                if child.is_dir() and child.name.lower().startswith("stm32cube_fw_"):
+                    _add_fw_pkg(child, source)
+        except OSError:
+            pass
+
+    fw_env_vars = (
+        "STM32CUBE_FW_DIR",
+        "STM32CUBE_REPOSITORY",
+        "STM32CUBE_F1_DIR",
+        "STM32CUBE_F4_DIR",
+        "STM32CUBE_F7_DIR",
+        "STM32CUBE_G0_DIR",
+        "STM32CUBE_G4_DIR",
+        "STM32CUBE_H7_DIR",
+        "STM32CUBE_L4_DIR",
+        "STM32CUBE_U5_DIR",
+    )
+    for var in fw_env_vars:
+        raw = os.environ.get(var, "").strip().strip('"')
+        if not raw:
+            continue
+        p = Path(raw)
+        fam_match = re.match(r"^STM32CUBE_([A-Z]\d)_DIR$", var)
+        if p.is_dir():
+            if _FW_DIR_RE.match(p.name) or (fam_match and (p / "Drivers").is_dir()):
+                _add_fw_pkg(p, "env", fam_match.group(1) if fam_match else None)
+            else:
+                _scan_fw_root(p, "env")
+
+    home_dir = Path.home()
+    _scan_fw_root(home_dir / "STM32Cube" / "Repository", "repository")
+    if mx_exe is not None:
+        _scan_fw_root(mx_exe.parent, "cubemx_dir")
+        olddb = mx_exe.parent / "olddb"
+        if olddb.is_dir():
+            for child in sorted(olddb.iterdir()):
+                m_db = re.match(r"^(DB\.[0-9]+(?:\.[0-9]+)*)", child.name)
+                if m_db:
+                    dbs.add(m_db.group(1))
+
+    db_root = home_dir / ".stm32cubemx" / "databases"
+    if db_root.is_dir():
+        for child in sorted(db_root.iterdir()):
+            if child.is_dir() and child.name.startswith("DB."):
+                dbs.add(child.name)
+
+    pkgs.sort(key=lambda item: (item["family"], item["version"], item["name"]))
+    usable_pkgs = [p for p in pkgs if p["has_drivers"]]
+    details["stm32cube_firmware"] = {
+        "state": "installed" if usable_pkgs else "not_found",
+        "source": usable_pkgs[0]["source"] if usable_pkgs else (pkgs[0]["source"] if pkgs else None),
+        "path": None,
+        "packages": pkgs,
+        "usable_package_count": len(usable_pkgs),
+        "databases": sorted(dbs),
+        "end_to_end_verified": False,
+    }
+    return details
 
 
 def _locate_binary(name: str) -> str | None:
@@ -115,16 +432,21 @@ def _locate_binary(name: str) -> str | None:
 
 def cmd_doctor(args: argparse.Namespace) -> int:
     task = args.task
+    show_paths = bool(getattr(args, "show_paths", False))
     core_probes = [
         "lceda-pro",
         "easyeda",
+        "stm32cubemx",
+        "stm32cubeide",
+        "stm32cubeclt",
         "arm-none-eabi-gcc",
         "arm-none-eabi-gdb",
+        "make",
+        "stm32cube_firmware",
         "riscv-none-embed-gcc",
         "riscv-none-elf-gcc",
         "cmake",
         "ninja",
-        "mingw32-make",
         "UV4",
         "unify_builder",
         "cppcheck",
@@ -138,27 +460,86 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         "embedded-debugger-mcp",
     ]
     probes = core_probes if task == "all" else TASK_TOOL_PROBES[task]
-    found: dict[str, str | None] = {name: _locate_binary(name) for name in probes}
+    st_details = _locate_st_env()
+
+    found_paths: dict[str, str | None] = {}
+    tool_details: dict[str, dict[str, Any]] = {}
+    tools_out: dict[str, str | None] = {}
+
+    for name in probes:
+        if name in st_details:
+            det = dict(st_details[name])
+            raw_path = det.pop("path", None)
+            if show_paths and raw_path:
+                det["path"] = raw_path
+            tool_details[name] = det
+            is_present = det["state"] != "not_found"
+            found_paths[name] = raw_path if is_present else None
+            tools_out[name] = (
+                (raw_path or det["state"]) if show_paths else (det["state"] if is_present else None)
+            )
+        else:
+            raw_path = _locate_binary(name)
+            state = "discoverable" if raw_path else "not_found"
+            det = {"state": state, "end_to_end_verified": False}
+            if show_paths and raw_path:
+                det["path"] = raw_path
+            tool_details[name] = det
+            found_paths[name] = raw_path
+            tools_out[name] = raw_path if show_paths else (state if raw_path else None)
+
+    has_mx = st_details["stm32cubemx"]["state"] != "not_found"
+    has_gcc = st_details["arm-none-eabi-gcc"]["state"] != "not_found"
+    has_mk = st_details["make"]["state"] != "not_found"
+    has_cmake = bool(_locate_binary("cmake"))
+    has_ninja = bool(_locate_binary("ninja"))
+    has_driver = has_mk or (has_cmake and has_ninja)
+    capabilities = {
+        "static_check": {"status": "ready", "reasons": ["schfirm_cli_available"]},
+        "cubemx_generate": {
+            "status": "candidate" if has_mx else "missing",
+            "reasons": (
+                ["cubemx_launch_unverified"] if has_mx else ["stm32cubemx_not_found"]
+            ),
+        },
+        "build_existing_source": {
+            "status": "candidate" if (has_gcc and has_driver) else "missing",
+            "reasons": (
+                ["toolchain_launch_unverified"]
+                if (has_gcc and has_driver)
+                else ["missing_cross_compiler_or_build_driver"]
+            ),
+        },
+        "hardware_ops": {
+            "status": "unknown",
+            "reasons": ["hardware_connection_and_authorization_unverified"],
+        },
+    }
+    any_st_ext = any(
+        st_details[k]["state"] != "not_found"
+        for k in ("stm32cubemx", "stm32cubeide", "stm32cubeclt", "arm-none-eabi-gcc", "make", "stm32cube_firmware")
+    ) or has_cmake or has_ninja
+    capability_tier = "mixed" if any_st_ext else "T1"
 
     warnings: list[str] = []
-    if task in ("all", "schematic") and not found.get("lceda-pro") and not found.get("easyeda"):
+    if task in ("all", "schematic") and not tools_out.get("lceda-pro") and not tools_out.get("easyeda"):
         warnings.append(
             "未检出 lceda-pro 或 easyeda 客户端（离线导出网表 JSON 与 .eprj3/.esch2 只读解析仍可运行）"
         )
     if task in ("all", "build"):
-        if not found.get("arm-none-eabi-gcc"):
+        if not tools_out.get("arm-none-eabi-gcc"):
             warnings.append("未检出 arm-none-eabi-gcc（STM32F103 / GD32F303 GCC 构建需要安装）")
-        if not (found.get("riscv-none-embed-gcc") or found.get("riscv-none-elf-gcc")):
+        if not (tools_out.get("riscv-none-embed-gcc") or tools_out.get("riscv-none-elf-gcc")):
             warnings.append(
                 "尚未检出沁恒 RISC-V GCC 工具链（CH32V203 交叉编译需在 M2/M3 阶段前安装 MounRiver Studio 或 xpack-riscv-none-elf-gcc）"
             )
-        if not found.get("cppcheck"):
+        if not tools_out.get("cppcheck"):
             warnings.append("尚未检出 cppcheck（可选静态检查，M2 阶段前建议安装）")
 
     companion_summary: dict[str, Any] | None = None
     manifest_ok = True
     try:
-        companion_info = inspect_companion_skills(redact_home=True)
+        companion_info = inspect_companion_skills(redact_home=not show_paths)
         companion_summary = {
             "manifest_source": companion_info["manifest_source"],
             "discovery_mode": companion_info["discovery_mode"],
@@ -175,10 +556,10 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     elif task == "schematic":
         status = "PASS"
     elif task == "debug":
-        has_any_probe_cli = any(found.get(k) for k in TASK_TOOL_PROBES["debug"])
+        has_any_probe_cli = any(tools_out.get(k) for k in TASK_TOOL_PROBES["debug"])
         status = "PASS" if has_any_probe_cli else "CONDITIONAL_PASS"
     else:
-        ready_for_arm = bool(found.get("arm-none-eabi-gcc"))
+        ready_for_arm = bool(tools_out.get("arm-none-eabi-gcc"))
         status = "PASS" if ready_for_arm else "CONDITIONAL_PASS"
 
     envelope = build_envelope(
@@ -188,11 +569,15 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         warnings=warnings,
         data={
             "task_scope": task,
+            "paths_redacted": not show_paths,
             "python_version": sys.version.split()[0],
-            "tools": found,
-            "m0_ready": bool(found.get("arm-none-eabi-gcc")) if task != "schematic" else True,
+            "tools": tools_out,
+            "tool_details": tool_details,
+            "capabilities": capabilities,
+            "capability_tier": capability_tier,
+            "m0_ready": bool(tools_out.get("arm-none-eabi-gcc")) if task != "schematic" else True,
             "m2_riscv_ready": bool(
-                found.get("riscv-none-embed-gcc") or found.get("riscv-none-elf-gcc")
+                tools_out.get("riscv-none-embed-gcc") or tools_out.get("riscv-none-elf-gcc")
             ),
             "companion_skills": companion_summary,
         },
@@ -591,26 +976,67 @@ def cmd_tools(args: argparse.Namespace) -> int:
 
 
 def cmd_check_resources(args: argparse.Namespace) -> int:
-    target = Path(args.path)
-    try:
-        result = check_mcu_resources_file(target)
-    except (OSError, TypeError, ValueError, json.JSONDecodeError) as exc:
+    from_ioc = getattr(args, "from_ioc", None)
+    baseline_ioc = getattr(args, "baseline_ioc", None)
+    if from_ioc and args.path:
         envelope = build_envelope(
             stage="check_resources",
             tier="hard_fact",
             status="FAIL",
-            warnings=[str(exc)],
-            data={"source_path": target.as_posix(), "error": str(exc)},
+            warnings=["不能同时传入资源 JSON 路径和 --from-ioc"],
+            data={"error": "conflicting_inputs"},
+        )
+        print(json.dumps(envelope, ensure_ascii=False, indent=2))
+        return 2
+    if not from_ioc and not args.path:
+        envelope = build_envelope(
+            stage="check_resources",
+            tier="hard_fact",
+            status="FAIL",
+            warnings=["请提供资源分配 JSON 路径，或使用 --from-ioc <file.ioc>"],
+            data={"error": "missing_input"},
+        )
+        print(json.dumps(envelope, ensure_ascii=False, indent=2))
+        return 2
+
+    target = Path(from_ioc if from_ioc else args.path)
+    display_src = target.name
+    try:
+        if from_ioc:
+            result = check_mcu_resources_from_ioc(
+                target,
+                baseline_ioc_path=Path(baseline_ioc) if baseline_ioc else None,
+            )
+        else:
+            result = check_mcu_resources_file(target)
+    except (
+        OSError,
+        UnicodeDecodeError,
+        TypeError,
+        ValueError,
+        KeyError,
+        AttributeError,
+        json.JSONDecodeError,
+    ) as exc:
+        safe_err = redact_obj_paths(str(exc))
+        envelope = redact_obj_paths(
+            build_envelope(
+                stage="check_resources",
+                tier="hard_fact",
+                status="FAIL",
+                warnings=[safe_err],
+                data={"source_path": display_src, "error": safe_err},
+            )
         )
         print(json.dumps(envelope, ensure_ascii=False, indent=2))
         return 1
 
-    if not result.verified_profile:
-        status: StageStatus = "BLOCKED"
+    if result.conflict_count > 0:
+        status: StageStatus = "FAIL"
+        warnings = [f"检测到 {result.conflict_count} 项资源冲突", *result.coverage_gaps]
+    elif not result.verified_profile:
+        status = "BLOCKED"
         warnings = list(result.coverage_gaps)
-    elif result.conflict_count > 0:
-        status = "FAIL"
-        warnings = [f"检测到 {result.conflict_count} 项资源冲突"]
     elif result.unknown_count > 0 or result.coverage_gaps:
         status = "CONDITIONAL_PASS"
         warnings = [
@@ -620,15 +1046,17 @@ def cmd_check_resources(args: argparse.Namespace) -> int:
         status = "PASS"
         warnings = []
 
-    envelope = build_envelope(
-        stage="check_resources",
-        tier="hard_fact",
-        status=status,
-        warnings=warnings,
-        data={
-            "source_path": target.as_posix(),
-            **result.to_dict(),
-        },
+    envelope = redact_obj_paths(
+        build_envelope(
+            stage="check_resources",
+            tier="hard_fact",
+            status=status,
+            warnings=warnings,
+            data={
+                "source_path": display_src,
+                **result.to_dict(),
+            },
+        )
     )
     if args.out:
         write_stage_artifact(Path(args.out), envelope)
@@ -649,6 +1077,11 @@ def build_parser() -> argparse.ArgumentParser:
         choices=("all", "schematic", "build", "debug"),
         default="all",
         help="按任务范围收敛工具检查项（默认 all）",
+    )
+    p_doc.add_argument(
+        "--show-paths",
+        action="store_true",
+        help="显式输出本机绝对路径（默认脱敏，仅返回工具状态）",
     )
     p_doc.add_argument("--out", help="可选落盘 JSON 产物路径（默认仅输出到 stdout）")
     p_doc.set_defaults(func=cmd_doctor)
@@ -738,7 +1171,17 @@ def build_parser() -> argparse.ArgumentParser:
         "check-resources",
         help="按已核验芯片规则只读核查整组复用、DMA 固定通道、EXTI 与 BOOT0 资源冲突",
     )
-    p_res.add_argument("path", help="显式资源分配 JSON 路径")
+    p_res.add_argument("path", nargs="?", default=None, help="显式资源分配 JSON 路径")
+    p_res.add_argument(
+        "--from-ioc",
+        default=None,
+        help="直接读取 STM32CubeMX .ioc 文件执行已核验芯片资源冲突核查",
+    )
+    p_res.add_argument(
+        "--baseline-ioc",
+        default=None,
+        help="配合 --from-ioc 使用，提供修改前的原 .ioc 以检出未授权引脚用途替换",
+    )
     p_res.add_argument("--out", help="可选落盘 JSON 产物路径")
     p_res.set_defaults(func=cmd_check_resources)
 
@@ -764,7 +1207,21 @@ def main(argv: list[str] | None = None) -> int:
         target = args.component or args.endpoint
         if args.summary_only or not target or not target.strip():
             parser.error("--compact 仅支持非空 --component 或 --endpoint，不能与 --summary-only 合用")
-    return int(args.func(args))
+    try:
+        return int(args.func(args))
+    except (OSError, UnicodeDecodeError, ValueError, json.JSONDecodeError) as exc:
+        safe_err = redact_obj_paths(str(exc)) or type(exc).__name__
+        envelope = redact_obj_paths(
+            build_envelope(
+                stage=str(getattr(args, "command", "cli")).replace("-", "_"),
+                tier="hard_fact",
+                status="FAIL",
+                warnings=[safe_err],
+                data={"error": safe_err, "error_type": type(exc).__name__},
+            )
+        )
+        print(json.dumps(envelope, ensure_ascii=False, indent=2))
+        return 1
 
 
 if __name__ == "__main__":

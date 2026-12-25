@@ -774,3 +774,167 @@ def test_audit_f11_cli_outputs_valid_utf8_json_without_pythonutf8_env(tmp_path: 
     payload = json.loads(decoded)
     assert payload["status"] == "PASS"
     assert "中文 管道 目录" in payload["data"]["workspace_discovery"]["workspace"]
+
+
+def test_p1_t1_doctor_covers_stm32_tools_no_personal_paths_and_redacts_by_default(
+    tmp_path: Path,
+) -> None:
+    """P1-T1：cli.py 不含个人盘符硬编码；doctor 覆盖六大 STM32 工具且默认脱敏绝对路径."""
+    import re
+
+    cli_source = (REPO_ROOT / "src" / "schfirm" / "cli.py").read_text(encoding="utf-8")
+    for forbidden in ("D:/嘉立创EDA", "D:/keil", "D:/Keil_v5", "D:/WCHISPTool", "D:/MRS_Community"):
+        assert forbidden not in cli_source, f"cli.py 不应硬编码开发者个人目录: {forbidden}"
+
+    env = dict(os.environ)
+    env[ENV_SKILL_ROOTS] = ""
+    proc = subprocess.run(
+        [sys.executable, "-m", "schfirm.cli", "doctor", "--task", "build"],
+        cwd=str(tmp_path),
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    out = json.loads(proc.stdout)
+    tools = out["data"]["tools"]
+    for required_key in (
+        "stm32cubemx",
+        "stm32cubeide",
+        "stm32cubeclt",
+        "arm-none-eabi-gcc",
+        "make",
+        "stm32cube_firmware",
+    ):
+        assert required_key in tools, f"doctor --task build 缺失工具项: {required_key}"
+    assert "capabilities" in out["data"]
+    assert "capability_tier" in out["data"]
+    assert not re.search(r"[A-Za-z]:[/\\]", proc.stdout), (
+        f"doctor 默认输出泄露本机绝对路径: {proc.stdout}"
+    )
+
+
+def test_r1_p1_02_doctor_firmware_sources(tmp_path: Path) -> None:
+    """R1-P1-02：独立脚本 check_env.py 与安装版 schfirm doctor 在自定义环境变量/直接包/默认仓库/冲突下完全一致."""
+    import re
+
+    fake_home = tmp_path / "empty_home"
+    fake_home.mkdir()
+    custom_repo = tmp_path / "custom_fw_repo"
+    for drv_d in (
+        custom_repo / "STM32Cube_FW_F1_V1.8.6" / "Drivers",
+        tmp_path / "direct_f4_pkg" / "Drivers",
+        fake_home / "STM32Cube" / "Repository" / "STM32Cube_FW_F1_V1.8.6" / "Drivers",
+        fake_home / "STM32Cube" / "Repository" / "STM32Cube_FW_H7_V1.12.1" / "Drivers",
+    ):
+        drv_d.mkdir(parents=True)
+        (drv_d / "hal.h").write_text("/* HAL */\n", encoding="utf-8")
+    direct_f4 = tmp_path / "direct_f4_pkg"
+
+    env = {
+        "PATH": "",
+        "HOME": str(fake_home),
+        "USERPROFILE": str(fake_home),
+        "PYTHONUTF8": "1",
+        ENV_SKILL_ROOTS: "",
+        "STM32CUBE_FW_DIR": str(custom_repo),
+        "STM32CUBE_F4_DIR": str(direct_f4),
+        "STM32CUBE_REPOSITORY": str(tmp_path / "nonexistent_dir"),
+    }
+    if os.name == "nt":
+        for k in ("SYSTEMROOT", "COMSPEC", "TEMP", "TMP"):
+            if k in os.environ:
+                env[k] = os.environ[k]
+
+    p_script = subprocess.run(
+        [sys.executable, "-I", "-B", "-S", str(REPO_ROOT / "skills/schfirm/scripts/check_env.py")],
+        cwd=str(tmp_path),
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    p_doctor = subprocess.run(
+        [sys.executable, "-m", "schfirm.cli", "doctor", "--task", "build"],
+        cwd=str(tmp_path),
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    assert p_script.returncode == 0, p_script.stderr
+    assert p_doctor.returncode == 0, p_doctor.stderr
+    assert not re.search(r"[A-Za-z]:[/\\]", p_script.stdout)
+    assert not re.search(r"[A-Za-z]:[/\\]", p_doctor.stdout)
+
+    s_fw = json.loads(p_script.stdout)["tools"]["stm32cube_firmware"]
+    d_fw = json.loads(p_doctor.stdout)["data"]["tool_details"]["stm32cube_firmware"]
+
+    def _norm_pkgs(fw_dict: dict) -> list[tuple[str, str, str, bool]]:
+        return sorted(
+            (p["family"], p["version"], p["source"], bool(p["has_drivers"]))
+            for p in fw_dict.get("packages", [])
+        )
+
+    assert s_fw["state"] == d_fw["state"] == "installed"
+    assert _norm_pkgs(s_fw) == _norm_pkgs(d_fw), (s_fw["packages"], d_fw["packages"])
+    # Verify custom env F1 1.8.6 won priority over duplicate repository copy, plus F4 direct and H7 repo found
+    f1_matches = [p for p in d_fw["packages"] if p["family"] == "F1" and p["version"] == "1.8.6"]
+    assert len(f1_matches) == 1 and f1_matches[0]["source"] == "env"
+    assert any(p["family"] == "F4" and p["has_drivers"] for p in d_fw["packages"])
+    assert any(p["family"] == "H7" and p["version"] == "1.12.1" for p in d_fw["packages"])
+
+
+def test_r1_b3_p1_02_all_fw_env_vars_parity(tmp_path: Path) -> None:
+    """R1 Batch 3 P1-02：STM32CUBE_REPOSITORY 与 F7/G0/G4/L4/U5 环境变量在 check_env.py 与 doctor 间完全一致."""
+    import subprocess
+    import sys
+
+    fake_home = tmp_path / "home"
+    fake_home.mkdir()
+
+    def _mk_fw(parent: Path, name: str) -> Path:
+        p = parent / name
+        inc = p / "Drivers" / "CMSIS" / "Include"
+        inc.mkdir(parents=True)
+        (inc / "cmsis_version.h").write_text("#define __CMSIS_VERSION 5\n", encoding="utf-8")
+        return p
+
+    repo_env_dir = tmp_path / "env_repo"
+    (repo_env_dir / "Drivers").mkdir(parents=True)  # Dummy top-level Drivers/ must not hide child FW packs
+    _mk_fw(repo_env_dir, "STM32Cube_FW_F1_V1.8.6")
+    f7_dir = _mk_fw(tmp_path / "direct", "STM32Cube_FW_F7_V1.17.2")
+    g4_dir = _mk_fw(tmp_path / "direct", "STM32Cube_FW_G4_V1.5.2")
+    u5_dir = _mk_fw(tmp_path / "direct", "STM32Cube_FW_U5_V1.6.0")
+
+    env = dict(os.environ)
+    env["HOME"] = str(fake_home)
+    env["USERPROFILE"] = str(fake_home)
+    env["PATH"] = ""
+    for k in list(env):
+        if k.startswith("STM32CUBE_"):
+            env.pop(k)
+    env["STM32CUBE_REPOSITORY"] = str(repo_env_dir)
+    env["STM32CUBE_F7_DIR"] = str(f7_dir)
+    env["STM32CUBE_G4_DIR"] = str(g4_dir)
+    env["STM32CUBE_U5_DIR"] = str(u5_dir)
+
+    script = Path(__file__).resolve().parents[2] / "skills/schfirm/scripts/check_env.py"
+    p_s = subprocess.run([sys.executable, "-I", "-B", "-S", str(script)], capture_output=True, text=True, encoding="utf-8", env=env, check=True)
+    p_d = subprocess.run([sys.executable, "-m", "schfirm.cli", "doctor", "--task", "build"], capture_output=True, text=True, encoding="utf-8", env=env, check=True)
+
+    def _norm(fw_dict: dict) -> list[tuple[str, str, str, bool]]:
+        return sorted(
+            (p["family"], p["version"], p["source"], bool(p["has_drivers"]))
+            for p in fw_dict.get("packages", [])
+        )
+
+    s_pkgs = _norm(json.loads(p_s.stdout)["tools"]["stm32cube_firmware"])
+    d_pkgs = _norm(json.loads(p_d.stdout)["data"]["tool_details"]["stm32cube_firmware"])
+    assert s_pkgs == d_pkgs, (s_pkgs, d_pkgs)
+    for fam, ver in (("F1", "1.8.6"), ("F7", "1.17.2"), ("G4", "1.5.2"), ("U5", "1.6.0")):
+        assert (fam, ver, "env", True) in d_pkgs, d_pkgs

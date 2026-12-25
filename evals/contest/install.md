@@ -2,9 +2,19 @@
 
 [Windows 快速安装与移除](INSTALL-core.md) · [测试源码](../../tests/integration/test_m1_readonly_packaging.py) · [公开题](public-cases.md)
 
-2026-12-20，Windows 本地，公开基线 `6905b50` 加本批工作副本。**核心 ZIP 可独立安装，组合使用已在本机验证，含全部第三方 Skill 的整包暂不分发。** 本记录不代表已上传 GitHub Release、已完成多宿主测试或能离线首次安装。
+2026-12-25，Windows 本地，公开基线 `6905b50` 加 V01–V06（R1.3 冻结）与目标 F 工作副本。**核心 ZIP 与独立 Skill ZIP 均可独立安装，组合使用已在本机验证，含全部第三方 Skill 的整包暂不分发。** 本记录不代表已上传 GitHub Release、已完成多宿主测试或能离线首次安装。
 
-## T08 工作副本
+## 当前候选包（V01–V06 R1.3 冻结 + 目标 F 文档同步）
+
+`skills/schfirm/`（16 项文件：入口、3 个只读标准库脚本、9 份参考页、3 份示例）与 `src/schfirm/` 保持 R1.3 冻结状态不变；本批仅同步 `README.md` 后重新通过 `tools/build_core.py` 生成双包。历史 T08 与 T04 摘要保留在下文对照。
+
+| 当前候选文件 | 大小 / 条目 | SHA-256 |
+| --- | --- | --- |
+| `schfirm-core-0.1.0.zip` | 461,176 字节，37 项 | `f8070903a112c0a7febfa0bc93c642aca4994ba3e319552ade8decdf4ad38c42` |
+| `schfirm-0.1.0-py3-none-any.whl` | 88,356 字节（包内） | `14bc47067149d6000921a4bd96d96d7b43ec1592a448af2ce06fb7cf310422cf` |
+| `schfirm-skill-0.1.0.zip`（`--skill-only`） | 114,488 字节，18 项（16 项 Skill + LICENSE + SHA256SUMS） | `156002bf2bce50ff293c23bd8d968b390be89cc049a7f1ad3f0a6c1574b0a21c` |
+
+## T08 历史工作副本
 
 [短问优化](../session-review/retest.md)更新了入口、信号追踪参考页、输入摘要和 README。用 `uv run --frozen python tools/build_core.py dist/t08` 单独生成候选。T04 的旧摘要仅供追溯。两个包版本号相同，复测时按摘要区分。
 

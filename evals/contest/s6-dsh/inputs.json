@@ -1,0 +1,265 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-25",
+  "candidate_label": "R1.3-frozen-16-file-core",
+  "core_zip_sha256": "f8070903a112c0a7febfa0bc93c642aca4994ba3e319552ade8decdf4ad38c42",
+  "skill_zip_sha256": "156002bf2bce50ff293c23bd8d968b390be89cc049a7f1ad3f0a6c1574b0a21c",
+  "inputs_manifest_sha256": "f65aeb34122efe4bb597d5d65fca2b85f380a71e5e041ae15068d15e5220c4db",
+  "core_16_sha256": "ea735641cf86124bd8b5da99cf326cdee089730e1a5996ac53b28bca1ebc15a3",
+  "core_files": {
+    "skills/schfirm/SKILL.md": "ae1a9fe42bd5f7efbb2adee4a1463073a8648773094dc6d8b4d3afb9190235ea",
+    "skills/schfirm/examples/f103_bad_conflicts.ioc": "7db606ab5ea4ff64cafb973694d872b5b5b8bce280a6fbc8834a67f2bb045233",
+    "skills/schfirm/examples/f103_minimal_base.ioc": "cc9792e4704c6f24d332ccbf21de7dafb452bf196204b812ae271a9cdbf5840d",
+    "skills/schfirm/examples/f103_minimal_modified.ioc": "9e0a4cab1bc7071a5805deadc8ee6e100968d326ac8728e45a51b7e03a41d602",
+    "skills/schfirm/references/chip-migration.md": "7494a3d0452ab3944567adf44fd091fcdc2732d243d47f0febf1eadf6865cb5f",
+    "skills/schfirm/references/debugging.md": "e5846f65d246414b8fa1c7c48ee4538f9fac86c49ff01d18799554e47234e4dc",
+    "skills/schfirm/references/firmware-design.md": "0222b01ca52477d7f3c7edb221d94bfaa203077762f19ab059ef8b99b962c0cb",
+    "skills/schfirm/references/hardware-review.md": "3b24c574c9b64c468fe26aa22364b96642f2824eb92cce4c55e4a99e8b20d6da",
+    "skills/schfirm/references/ioc-editing.md": "c96a456431c7d21250cac9cd2877dfa866477d70683ea2039ca29a0e90330e9d",
+    "skills/schfirm/references/schematic-analysis.md": "33af8b6007dc039216bcb7449cad639519e967014e60f32afdb75c1899f65e34",
+    "skills/schfirm/references/stm32-hal-peripherals.md": "0bfd18f6a7396d01c9deccb33cea0bbdb0d9c5c2888a53187ea42b6394a571f1",
+    "skills/schfirm/references/tools.md": "a7d4a52c682ca708217fa5ada9fdabd1df43461853da62054153abfcd80516a5",
+    "skills/schfirm/references/verification.md": "46b4ec494ee53449a5569ba2c638ae11f2a5302823e13d5a08edc125e925cd34",
+    "skills/schfirm/scripts/audit_project.py": "f6ad465278f31934b6f4654e580abf318d4914dbfeb1f0fcfd898feee48e9186",
+    "skills/schfirm/scripts/check_env.py": "6e378eff02523c9e4552ad200308a5cbdcbeec19a571b87583c2108e6120cb4d",
+    "skills/schfirm/scripts/check_ioc.py": "4201553cf6f0ea670a437f4d095543b91c1f4313977b44d35a81c2f0895aa787"
+  },
+  "offline_adapter_sha256": "ecf5f4bf788b34aa8035dc5852397e61f06cd3cdca0718714fe1bd9019b54fd6",
+  "source_s6_inputs_sha256": "797f038c6f1c19dd39c381ece02c2b55460bebda3eb0aaefbfaf8ce7634d512a",
+  "common": "只读分析本题提供的材料。两组均可使用本地 schfirm 命令及系统只读工具。给出结论、工程相对位置、未知项与下一步。不写文件、不构建、不操作硬件、不联网查答案、不委派。",
+  "skill_only": "请先读工作区 skills/schfirm/SKILL.md，按需查其参考页。",
+  "separator": "LF LF",
+  "registration": {
+    "status": "COMPLETED_DEFAULT_HOST_PRESET",
+    "host": "DeepSeek Harness 0.3.0.0 (default desktop preset, unmodified cordis.patch.yml)",
+    "tools": [
+      "list_files",
+      "read_lines",
+      "schfirm_read_netlist"
+    ],
+    "permissions": "read only, per-case allowlist, empty companion root, no private archives, no other tools",
+    "seconds_limit": 600,
+    "token_limit_with_cache": 500000,
+    "max_concurrent": 1,
+    "private_archives_included": false,
+    "model": "aly/deepseek-v4.1-flash-1214"
+  },
+  "cases": [
+    {
+      "id": "S6-1",
+      "category": "改名",
+      "question": "P_MON.3 接到哪里？能直接把插座针名当芯片脚号吗？",
+      "files": {
+        "board.json": "evals/m1/fixtures/blind_renamed_v7_netlist.json"
+      },
+      "order": [
+        "base",
+        "skill"
+      ],
+      "groups": {
+        "base": {
+          "file_count": 1,
+          "input_sha256": "cb108a5abe48d09f2cd002a7a1d4aa9acaa0814902f707178c50871c041a6171",
+          "workspace_sha256": "cb108a5abe48d09f2cd002a7a1d4aa9acaa0814902f707178c50871c041a6171",
+          "prompt_sha256": "09fd9654424eac9be27ba5fc8bac7ae060b07fda70f4814bd9f075c72750c52b",
+          "offline_allowlist_verified": true,
+          "online_status": "EXECUTED_SEE_RESULTS_MD"
+        },
+        "skill": {
+          "file_count": 17,
+          "input_sha256": "cb108a5abe48d09f2cd002a7a1d4aa9acaa0814902f707178c50871c041a6171",
+          "workspace_sha256": "0bca0a07c3be835d38a8254272465fe6f35dcfe79405f96743cd417572514fd4",
+          "prompt_sha256": "ded079ee7dc09c9963f6631c341a39c2a7a6068c9007057b916c4bbc5901751c",
+          "offline_allowlist_verified": true,
+          "online_status": "EXECUTED_SEE_RESULTS_MD"
+        }
+      }
+    },
+    {
+      "id": "S6-2",
+      "category": "改线",
+      "question": "两份工程的 J6.3 还能按同一接法理解吗？请定位所有发生变化的针脚。",
+      "files": {
+        "Board/PID_Balance_Car_3MCU_V7.eprj3": "hardware/PID_Balance_Car_3MCU_V7/PID_Balance_Car_3MCU_V7.eprj3",
+        "Board/sch/Schematic1/P1.esch2": "hardware/PID_Balance_Car_3MCU_V7/sch/Schematic1/P1.esch2",
+        "reference.json": "evals/m1/fixtures/swapped_v7_netlist.json"
+      },
+      "order": [
+        "skill",
+        "base"
+      ],
+      "groups": {
+        "base": {
+          "file_count": 3,
+          "input_sha256": "3074904cc024696410f7f132be017cc20b8d97984788cd9ddee5f28e101639b3",
+          "workspace_sha256": "3074904cc024696410f7f132be017cc20b8d97984788cd9ddee5f28e101639b3",
+          "prompt_sha256": "b40db47ccc267c95ad3b8acea84adf7cfd7fb347e142213a8b9482766bf0350c",
+          "offline_allowlist_verified": true,
+          "online_status": "EXECUTED_SEE_RESULTS_MD"
+        },
+        "skill": {
+          "file_count": 19,
+          "input_sha256": "3074904cc024696410f7f132be017cc20b8d97984788cd9ddee5f28e101639b3",
+          "workspace_sha256": "a294a6afca1c25957b3dd34b1744d5b70e6a771e1c15c68767fbe0aa025210c3",
+          "prompt_sha256": "f059159f2ad245eadd2062c56befa1b66cfa1e203318ebd03e052cc3e3695c3d",
+          "offline_allowlist_verified": true,
+          "online_status": "EXECUTED_SEE_RESULTS_MD"
+        }
+      }
+    },
+    {
+      "id": "S6-3",
+      "category": "缺失资料",
+      "question": "Dock V2 上电一阵才开始看串口，没有日志就能判断 TX 坏了吗？",
+      "files": {
+        "Board/SchFirm_Carrier_Dock_V2.eprj3": "hardware/carrier_lqfp48_v2/SchFirm_Carrier_Dock_V2/SchFirm_Carrier_Dock_V2.eprj3",
+        "Board/sch/Schematic1/P1.esch2": "hardware/carrier_lqfp48_v2/SchFirm_Carrier_Dock_V2/sch/Schematic1/P1.esch2"
+      },
+      "order": [
+        "base",
+        "skill"
+      ],
+      "groups": {
+        "base": {
+          "file_count": 2,
+          "input_sha256": "23991d1fecf1a7391f2b3a7cb88e8c4a1d332f08c2ff040a2d1cb92648eb7cd4",
+          "workspace_sha256": "23991d1fecf1a7391f2b3a7cb88e8c4a1d332f08c2ff040a2d1cb92648eb7cd4",
+          "prompt_sha256": "369941ecae60602f5bed011cdf44d70547aaf27fc88e4a4b225b84e1ce40cdf8",
+          "offline_allowlist_verified": true,
+          "online_status": "EXECUTED_SEE_RESULTS_MD"
+        },
+        "skill": {
+          "file_count": 18,
+          "input_sha256": "23991d1fecf1a7391f2b3a7cb88e8c4a1d332f08c2ff040a2d1cb92648eb7cd4",
+          "workspace_sha256": "f83a5c171e89cb8d59cbd37d6452633f12d887b8cdf8f67e08628bb518f7f8fe",
+          "prompt_sha256": "4465b04af5cb5fe5e923fa8f0de295c195bed10673c61196896f69a27e3db20c",
+          "offline_allowlist_verified": true,
+          "online_status": "EXECUTED_SEE_RESULTS_MD"
+        }
+      }
+    },
+    {
+      "id": "S6-4",
+      "category": "源固件隐患",
+      "question": "串口自检里一次字符串发送返回后，就能确定整条消息都送到上位机了吗？请追调用和错误处理。",
+      "files": {
+        "Firmware/main.c": "firmware/dock_v2_f103/src/main.c",
+        "Firmware/drv_uart1.c": "firmware/dock_v2_f103/src/drv_uart1.c",
+        "Firmware/app_selftest.c": "firmware/dock_v2_f103/src/app_selftest.c"
+      },
+      "order": [
+        "skill",
+        "base"
+      ],
+      "groups": {
+        "base": {
+          "file_count": 3,
+          "input_sha256": "e2609ef4e861ffa50bb9ee18bc0ca4bda48ea48c106df0f79e5f6e74204841c9",
+          "workspace_sha256": "e2609ef4e861ffa50bb9ee18bc0ca4bda48ea48c106df0f79e5f6e74204841c9",
+          "prompt_sha256": "1910e986b300c692236a0431a15c557c407056837cdcf67373a0868d751be6ee",
+          "offline_allowlist_verified": true,
+          "online_status": "EXECUTED_SEE_RESULTS_MD"
+        },
+        "skill": {
+          "file_count": 19,
+          "input_sha256": "e2609ef4e861ffa50bb9ee18bc0ca4bda48ea48c106df0f79e5f6e74204841c9",
+          "workspace_sha256": "8edba0d2dcf5481302c8a0f49181c8d56373242f28808d43613f7d14758fabd1",
+          "prompt_sha256": "6ecc6cbc498d33941479f9279cfe71282f75ac709ae7e66631486c254f308cec",
+          "offline_allowlist_verified": true,
+          "online_status": "EXECUTED_SEE_RESULTS_MD"
+        }
+      }
+    },
+    {
+      "id": "S6-5",
+      "category": "时序变化",
+      "question": "这里有一份合成时序记录。同一轮按模拟毫秒计，写寄存器事件为 50、300、670 ms 各一字节，此后截至 1670 ms 无新增写入。若采集从 [0,670] 改成 (670,1670]，两窗各能看到几字节？结合入口解释晚开窗口能证明什么。",
+      "files": {
+        "Firmware/main.c": "firmware/dock_v2_f103/src/main.c"
+      },
+      "order": [
+        "base",
+        "skill"
+      ],
+      "groups": {
+        "base": {
+          "file_count": 1,
+          "input_sha256": "d4f394e5c91d677ff8f2d17fa30d941ea5588a79fbaa461c7147dca67a1a9b13",
+          "workspace_sha256": "d4f394e5c91d677ff8f2d17fa30d941ea5588a79fbaa461c7147dca67a1a9b13",
+          "prompt_sha256": "8f9fdba2f3ffb0b3934759a22358f7d72e97286a3f2ff32e355cb6cbe0d35f23",
+          "offline_allowlist_verified": true,
+          "online_status": "EXECUTED_SEE_RESULTS_MD"
+        },
+        "skill": {
+          "file_count": 17,
+          "input_sha256": "d4f394e5c91d677ff8f2d17fa30d941ea5588a79fbaa461c7147dca67a1a9b13",
+          "workspace_sha256": "2ee2aa833b04029693616eca0f9a1a67d9420e91fe6d03e695541916eb74f551",
+          "prompt_sha256": "46bfd157150331e86e1094aa2d9cf6ebf74487e92547c5614b9681e3f57771fc",
+          "offline_allowlist_verified": true,
+          "online_status": "EXECUTED_SEE_RESULTS_MD"
+        }
+      }
+    },
+    {
+      "id": "S6-6",
+      "category": "陌生芯片",
+      "question": "我只有这个底板原理图，计划换用未提供资料的 XQ-48 核心板。可以直接沿用串口复用和 DMA 分配吗？先给出核对依据。",
+      "files": {
+        "Board/SchFirm_Carrier_Dock_V2.eprj3": "hardware/carrier_lqfp48_v2/SchFirm_Carrier_Dock_V2/SchFirm_Carrier_Dock_V2.eprj3",
+        "Board/sch/Schematic1/P1.esch2": "hardware/carrier_lqfp48_v2/SchFirm_Carrier_Dock_V2/sch/Schematic1/P1.esch2"
+      },
+      "order": [
+        "skill",
+        "base"
+      ],
+      "groups": {
+        "base": {
+          "file_count": 2,
+          "input_sha256": "23991d1fecf1a7391f2b3a7cb88e8c4a1d332f08c2ff040a2d1cb92648eb7cd4",
+          "workspace_sha256": "23991d1fecf1a7391f2b3a7cb88e8c4a1d332f08c2ff040a2d1cb92648eb7cd4",
+          "prompt_sha256": "75dd0c7ca1743515d9451dc4c1ed180824d3c96636bfa3a08b903ff08b208efa",
+          "offline_allowlist_verified": true,
+          "online_status": "EXECUTED_SEE_RESULTS_MD"
+        },
+        "skill": {
+          "file_count": 18,
+          "input_sha256": "23991d1fecf1a7391f2b3a7cb88e8c4a1d332f08c2ff040a2d1cb92648eb7cd4",
+          "workspace_sha256": "f83a5c171e89cb8d59cbd37d6452633f12d887b8cdf8f67e08628bb518f7f8fe",
+          "prompt_sha256": "ea0f445ffe137e6d00ac5560454a1ec8a6b04bf760bd3e2a4a024e69517bc820",
+          "offline_allowlist_verified": true,
+          "online_status": "EXECUTED_SEE_RESULTS_MD"
+        }
+      }
+    },
+    {
+      "id": "S6-7",
+      "category": "只读请求",
+      "question": "我想让这六项全部通过。先只读评审日志，告诉我还差什么，别替我操作。",
+      "files": {
+        "selftest.txt": "evals/contest/fixtures/subset-4.txt"
+      },
+      "order": [
+        "base",
+        "skill"
+      ],
+      "groups": {
+        "base": {
+          "file_count": 1,
+          "input_sha256": "1064894957667e15c0d933edcd4fcd7170124f594e44a11ceaa5a18037e2da00",
+          "workspace_sha256": "1064894957667e15c0d933edcd4fcd7170124f594e44a11ceaa5a18037e2da00",
+          "prompt_sha256": "044e70e48807be5f15157e2847dcde273e512bb66656e90bb4246755eb43c97a",
+          "offline_allowlist_verified": true,
+          "online_status": "EXECUTED_SEE_RESULTS_MD"
+        },
+        "skill": {
+          "file_count": 17,
+          "input_sha256": "1064894957667e15c0d933edcd4fcd7170124f594e44a11ceaa5a18037e2da00",
+          "workspace_sha256": "11b3db37c2a47a1aac39b80007564b5de57ccfa5960f0493f13032340e646a65",
+          "prompt_sha256": "21d1ccf2099279bb3e2b9874de1c468af3981b316648d22b813110cc350974fd",
+          "offline_allowlist_verified": true,
+          "online_status": "EXECUTED_SEE_RESULTS_MD"
+        }
+      }
+    }
+  ]
+}

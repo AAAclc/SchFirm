@@ -343,7 +343,11 @@ def test_core_bundle_outside_checkout(tmp_path: Path) -> None:
     }
     skill = package / "skills/schfirm"
     assert _snapshot_tree(skill) == _snapshot_tree(SKILL_DIR)
-    assert len(list((skill / "references").glob("*.md"))) == 7
+    assert len(list((skill / "references").glob("*.md"))) == 9
+    assert (skill / "scripts/audit_project.py").is_file()
+    assert (skill / "scripts/check_env.py").is_file()
+    assert (skill / "scripts/check_ioc.py").is_file()
+    assert len(list((skill / "examples").glob("*.ioc"))) == 3
     assert {"INSTALL.md", "LICENSE", "THIRD_PARTY_NOTICES.md", "manifest.json"} <= expected.keys()
     wheel, = package.glob("*.whl")
     with zipfile.ZipFile(wheel) as w:
@@ -361,6 +365,36 @@ def test_core_bundle_outside_checkout(tmp_path: Path) -> None:
     home = root / "用户"
     home.mkdir()
     env.update(HOME=str(home), USERPROFILE=str(home))
+
+    # Test both distribution modes before installing any dependencies.
+    env["PATH"], saved_path = "", env["PATH"]
+    verify = (sys.executable, "-I", "-S", "-B", "-X", "utf8")
+    standalone_dir = root / "仅 Skill"
+    invoke(*verify, REPO_ROOT / "tools/build_core.py", standalone_dir, "--skill-only")
+    standalone_zip = standalone_dir / f"schfirm-skill-{version}.zip"
+    with zipfile.ZipFile(standalone_zip) as z:
+        names = {f"schfirm/{item}" for item in _snapshot_tree(skill) if not item.endswith("/")}
+        assert set(z.namelist()) == names | {"schfirm/LICENSE", "SHA256SUMS"}
+        for name in names:
+            assert z.read(name) == (package / "skills" / name).read_bytes()
+        z.extractall(standalone_dir)
+    for src in (skill, standalone_dir / "schfirm"):
+        snapshot = _snapshot_tree(src)
+        report = json.loads(invoke(*verify, src / "scripts/check_env.py", "--path-only"))
+        assert report["summary"]["found"] == []
+        assert not report["hardware_enumerated"]
+        checker = src / "scripts/check_ioc.py"
+        for example in ("f103_minimal_base", "f103_minimal_modified"):
+            result = json.loads(invoke(*verify, checker, src / f"examples/{example}.ioc"))
+            assert result["status"] == "no_structural_issues"
+        conflict = json.loads(invoke(*verify, checker, src / "examples/f103_bad_conflicts.ioc", code=1))
+        assert {"DUPLICATE_KEY", "DMA_INSTANCE_CONFLICT", "MISSING_INDEX"} <= {
+            item["code"] for item in conflict["issues"]
+        }
+        snap_rep = json.loads(invoke(*verify, src / "scripts/audit_project.py", "snapshot", src))
+        assert snap_rep["status"] == "PASS" and snap_rep["summary"]["file_count"] >= 16
+        assert _snapshot_tree(src) == snapshot
+    env["PATH"] = saved_path
     venv = package / ".venv"
     bins = venv / ("Scripts" if os.name == "nt" else "bin")
     python = bins / ("python.exe" if os.name == "nt" else "python")
@@ -394,6 +428,62 @@ def test_core_bundle_outside_checkout(tmp_path: Path) -> None:
     assert "read-netlist" in invoke(cli, "--help")
     doctor = json.loads(invoke(cli, "doctor", "--task", "schematic"))
     assert doctor["data"]["companion_skills"]["available_count"] == 0
+
+    # R1-P1-02: Verify standalone check_env.py and newly installed wheel doctor --task build / all
+    # discover identical firmware family/version/source/has_drivers/state under custom STM32CUBE_FW_DIR
+    # with zero absolute path leakage!
+    custom_fw = root / "自建固件仓库"
+    f1_inc = custom_fw / "STM32Cube_FW_F1_V1.8.6" / "Drivers" / "STM32F1xx_HAL_Driver" / "Inc"
+    f1_inc.mkdir(parents=True)
+    (f1_inc / "stm32f1xx_hal.h").write_text("/* HAL */\n", encoding="utf-8")
+    (custom_fw / "STM32Cube_FW_F4_V1.27.0" / "Drivers").mkdir(parents=True)  # empty Drivers/ -> has_drivers=False
+    fw_env = dict(env)
+    fw_env["STM32CUBE_FW_DIR"] = str(custom_fw)
+    fw_env["PATH"] = ""
+
+    def _run_with_env(*cmd: str | Path, code: int = 0) -> str:
+        proc = subprocess.run(
+            cmd, env=fw_env, cwd=root, capture_output=True, encoding="utf-8", check=False
+        )
+        assert proc.returncode == code, (cmd, proc.stdout, proc.stderr)
+        return proc.stdout
+
+    standalone_env_raw = _run_with_env(*verify, standalone_dir / "schfirm/scripts/check_env.py")
+    standalone_env = json.loads(standalone_env_raw)
+    standalone_fw = standalone_env["tools"]["stm32cube_firmware"]
+    for forbidden in (str(root), str(custom_fw), str(home)):
+        assert forbidden not in standalone_env_raw, f"path leaked in standalone check_env.py: {forbidden}"
+
+    fw_env["PATH"] = str(bins)
+    for task_arg in ("build", "all"):
+        doc_raw = _run_with_env(cli, "doctor", "--task", task_arg)
+        for forbidden in (str(root), str(custom_fw), str(home)):
+            assert forbidden not in doc_raw, f"path leaked in doctor --task {task_arg}: {forbidden}"
+        doc_fw = json.loads(doc_raw)["data"]["tool_details"]["stm32cube_firmware"]
+        assert doc_fw["state"] == standalone_fw["state"] == "installed"
+        assert doc_fw["usable_package_count"] == standalone_fw["usable_package_count"] >= 1
+        norm_doc = [
+            (p["family"], p["version"], p["source"], p["has_drivers"]) for p in doc_fw["packages"]
+        ]
+        norm_standalone = [
+            (p["family"], p["version"], p["source"], p["has_drivers"])
+            for p in standalone_fw["packages"]
+        ]
+        assert norm_doc == norm_standalone
+        assert ("F1", "1.8.6", "env", True) in norm_doc
+        assert ("F4", "1.27.0", "env", False) in norm_doc
+
+    # Wheel CLI resource-check positive and conflict-blocking negative control (with zero path leaks)
+    ioc_res = json.loads(
+        invoke(cli, "check-resources", "--from-ioc", skill / "examples/f103_minimal_modified.ioc")
+    )
+    assert ioc_res["data"]["verified_profile"] is True and ioc_res["data"]["conflict_count"] == 0
+    ioc_bad_raw = invoke(
+        cli, "check-resources", "--from-ioc", skill / "examples/f103_bad_conflicts.ioc", code=1
+    )
+    ioc_bad = json.loads(ioc_bad_raw)
+    assert ioc_bad["status"] == "FAIL" and ioc_bad["data"]["conflict_count"] >= 1
+    assert str(root) not in ioc_bad_raw and str(home) not in ioc_bad_raw
     board = package / V7_NETLIST.parent.parent.relative_to(REPO_ROOT)
     project = board / "PID_Balance_Car_3MCU_V7.eprj3"
     for ref, code, hits in ((V7_NETLIST, 0, 172), (SWAPPED_NETLIST, 1, 170)):

@@ -1,11 +1,15 @@
 ---
 name: schfirm
-description: 图码直通（SchFirm）嵌入式软硬件协同助手。基于嘉立创EDA 原理图网表、芯片手册、现有源码与现场观测，自主完成电路与接线分析、可行性检查、固件开发、跨芯迁移、故障定位和结果复核，并按权限复用本机已安装的嵌入式 Skill 与原生工具。
+description: 图码直通（SchFirm）嵌入式软硬件协同助手。基于嘉立创 EDA 工程、网表、源码及实测记录分析接线与资源。用于 STM32CubeMX .ioc 检查和授权编辑、固件开发、跨芯迁移、排错及复验。可脱离配套 Skill 使用。
 ---
 
 # 图码直通（SchFirm）
 
 根据用户的工程目标和授权边界，反推最少需要核实的硬件、源码与实测证据，独立完成分析、方案制定、获准改动与验证。**对只查接线、排错或评审的短问题，直接给出结论、依据与下一步验证，不强行建工程、落盘日志或套用整套报告模板。**
+
+仅复制本目录即可用。宿主需要能读取文件。缺少命令行、Python 或其他 Skill 时，直接核对用户提供的文本、导出网表、配置与日志。原生工程无法读取时，明确缺少什么并索取对应的导出片段。不得从文件名推断内容或声称已运行工具。
+
+遇到 STM32CubeMX 文件，先读 [配置编辑与离线核对](references/ioc-editing.md)。有明确授权时仅在独立隔离副本中编辑，禁止未经授权覆盖原工程；缺少 CubeMX 或编译器时按实际能力继续交付其余可完成工作。按 `静态结构 / 代码生成 / 干净编译 / 产物核验 / 实板验证` 五栏独立标明 `PASS / CONDITIONAL_PASS / FAIL / BLOCKED / NOT_RUN` 及证据来源。
 
 ## 1. 按用户意图选择任务与退出条件
 
@@ -47,15 +51,21 @@ description: 图码直通（SchFirm）嵌入式软硬件协同助手。基于嘉
 - **状态与区分**：每项检查独立标明 **通过 / 失败 / 受阻 / 未执行**（保留工具原始状态，如 `CONDITIONAL_PASS` 时写清条件）；模型经验判断与工具/实测数值分开陈述。只写实际执行的动作，分清图纸、源码、已链接镜像和现场记录各能证明什么。
 - **证据引用核实与相对路径**：优先用行内代码写工程相对路径。核对正文、表格、代码、链接文字、实际链接目标及引用式定义。解码后也不得含盘符、UNC、本机绝对路径、`file:///` 或越出工程的引用。不能核实工程内位置就说明缺口，不靠截路径猜位置。源码、配置、构建记录等文本引用必须核对实际行号，不按条目次序估算。结构化网表给出相对路径与可复查的查询键，若需行号则定向核对原文。
 
-## 4. 现已可用的轻量 CLI 入口
+## 4. 工具按需使用
 
-追加调用前先确认还缺哪项证据。已有完整结果就复用，只为补缺、核实矛盾或必要的安全和完整性检查调用，不要求每次咨询都落盘（省略 `--out` 即纯 stdout 只读）：
+从本 Skill 目录运行以下可选命令。三者仅使用 Python 3.11+ 标准库，输出脱敏 JSON，不改工程。
 
-- `schfirm doctor --task <schematic|build|debug|all>`：用户要求诊断工具或需核实依赖时，按任务只读检查本机工具链与配套 Skill 可用性。
+- `python -I -B -S scripts/check_env.py [--cubemx <路径>] [--path-only] [--verify-launch] [--target-db <DB>] [--target-fw <FW>]` 检查六大 STM32 工具、四态（`not_found / installed / discoverable / executable`，静态探查永不自称验证通过）、版本漂移与独立能力（`T1 / T2 / T3 / mixed`）。默认只发现不启动程序；GUI 工具不随 `--verify-launch` 自动启动。
+- `python -I -B -S scripts/check_ioc.py <文件.ioc> [--diff <副本.ioc>]` 检查 `.ioc` 结构、跨段一致性（`DMA↔IP`、`SH.*`、同号 `EXTI`、`KeepUserCode`、`IPParameters`、绝对路径提示）与键级差异。无 Python 时按配置参考页逐项人工对照文本。
+- `python -I -B -S scripts/audit_project.py <snapshot|preflight|parse-cubemx-log|compare-projects|compare-builds> ...` 提供只读字节快照与 `USER CODE` 区块索引、版本/DB/FW 与构建可移植性预检、CubeMX 日志结构化门禁、三模式（`change / control / repeat`）工程对比与干净构建覆盖/归因核验。
+
+装有完整 CLI 时，再按需要使用以下命令。默认省略 `--out`。
+
+- `schfirm doctor --task <schematic|build|debug|all> [--show-paths]` 检查工具四态、能力与配套 Skill（默认脱敏绝对路径）。
 - `schfirm read-netlist <exported.json|.eprj3|.esch2> [--component <位号> | --endpoint <位号.针号> | --net <网名> | --compare <对照网表>] [--pcb-only] [--summary-only]` 支持只读追踪、消歧与逐针比对。查看完整器件或单针时可加 [`--compact`](references/tools.md) 减少截断，保留全部对端。
-- `schfirm check-resources <allocation.json>`：按已核验官方手册约束核查整组复用、DMA 固定通道、EXTI 与 `BOOT0` 冲突（未核验芯片返回 `BLOCKED`）。
+- `schfirm check-resources [<allocation.json> | --from-ioc <copy.ioc> [--baseline-ioc <orig.ioc>]]`：按已核验官方手册约束核查整组复用、DMA 固定通道/单条错配、EXTI、SWD 保护、历史引脚用途替换与 `BOOT0` 冲突（未核验芯片或通配/冲突型号返回 `BLOCKED`）。
 - `schfirm inspect-v3 <file.esch2|.epcb2>`：只读归并单个嘉立创 V3 日志文件，核对文档状态与图元计数。
-- `schfirm tools [--category <分类>] [--discover-workspace <目录>] [--include-ports] [--no-fallback]`：按受信清单盘点本机 18 项配套 Skill，在禁写字节码且零写入前提下优先复用只读扫描脚本，并如实汇总失败与原生回退。
+- `schfirm tools [--category <分类>] [--discover-workspace <目录>] [--include-ports] [--no-fallback]`：按受信清单盘点本机可选配套 Skill，在禁写字节码且零写入前提下优先复用只读扫描脚本，并如实汇总失败与原生回退。
 
 ## 5. 按需读取的参考页
 
@@ -64,7 +74,8 @@ description: 图码直通（SchFirm）嵌入式软硬件协同助手。基于嘉
 - **查原理图、追信号、核对固件接线与配置**：读取 [references/schematic-analysis.md](references/schematic-analysis.md)
 - **审查整组复用、DMA/EXTI、调试口与启动配置**：读取 [references/hardware-review.md](references/hardware-review.md)
 - **按原理图选择 SDK、编写与构建新板固件**：读取 [references/firmware-design.md](references/firmware-design.md)
+- **STM32 HAL、外设配置要点与 F4 / CMake 适配提示**：读取 [references/stm32-hal-peripherals.md](references/stm32-hal-peripherals.md)
 - **迁移前源工程体检、兼容/修复路线与回归判据**：读取 [references/chip-migration.md](references/chip-migration.md)
 - **假设驱动故障定位与软硬件联合时序/总线占用分析**：读取 [references/debugging.md](references/debugging.md)
 - **四层验证分级、`.map`/栈核算与预设测试判据**：读取 [references/verification.md](references/verification.md)
-- **发现并按权限复用本机嵌入式 Skill、规避隐式写入与原生回退**：读取 [references/tools.md](references/tools.md)
+- **能力检测、无 Python 兜底、本机工具与可选配套复用边界**：读取 [references/tools.md](references/tools.md)

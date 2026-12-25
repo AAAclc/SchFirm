@@ -36,7 +36,10 @@ def _norm_opt_str(val: Any) -> str | None:
 # ST RM0008 Rev 21 & DS5319 (STM32F103x8/B Medium-density LQFP48) 已核验子集约束
 STM32F103C8T6_PROFILE: dict[str, Any] = {
     "mcu": "STM32F103C8T6",
+    "identity_aliases": {"STM32F103C8T6", "STM32F103C8Tx"},
+    "family": "STM32F1",
     "package": "LQFP48",
+    "wildcard_names": {"STM32F103C(8-B)Tx"},
     "reference_manual": (
         "ST RM0008 Rev 21 (§9.3 AFIO remap, §10.2.5 EXTI, §13.3.7 DMA1 Table 78) & DS5319 Table 5"
     ),
@@ -50,6 +53,7 @@ STM32F103C8T6_PROFILE: dict[str, Any] = {
         "PD1",
     },
     "debug_swd_pins": {"PA13", "PA14"},
+    "debug_swd_pin_signals": {"PA13": "SYS_JTMS-SWDIO", "PA14": "SYS_JTCK-SWCLK"},
     "debug_jtag_extra_pins": {"PA15", "PB3", "PB4"},
     "peripheral_pin_groups": {
         "USART1": [
@@ -164,10 +168,17 @@ STM32F103C8T6_PROFILE: dict[str, Any] = {
     },
 }
 
+STM32F103CBT6_PROFILE: dict[str, Any] = {
+    **STM32F103C8T6_PROFILE,
+    "mcu": "STM32F103CBT6",
+    "identity_aliases": {"STM32F103CBT6", "STM32F103CBTx"},
+}
+
 VERIFIED_MCU_PROFILES: dict[str, dict[str, Any]] = {
     "STM32F103C8T6": STM32F103C8T6_PROFILE,
     "STM32F103C8Tx": STM32F103C8T6_PROFILE,
-    "STM32F103CBT6": STM32F103C8T6_PROFILE,
+    "STM32F103CBT6": STM32F103CBT6_PROFILE,
+    "STM32F103CBTx": STM32F103CBT6_PROFILE,
 }
 
 
@@ -197,6 +208,8 @@ class ResourceCheckResult:
     findings: list[ResourceFinding] = field(default_factory=list)
     coverage_gaps: list[str] = field(default_factory=list)
     checked_scope: dict[str, Any] = field(default_factory=dict)
+    mcu_identity: dict[str, Any] | None = None
+    baseline_compared: bool | None = None
 
     @property
     def conflict_count(self) -> int:
@@ -207,7 +220,7 @@ class ResourceCheckResult:
         return sum(1 for f in self.findings if f.severity == "unknown")
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "mcu": self.mcu,
             "verified_profile": self.verified_profile,
             "reference_manual": self.reference_manual,
@@ -217,6 +230,11 @@ class ResourceCheckResult:
             "coverage_gaps": list(self.coverage_gaps),
             "checked_scope": dict(self.checked_scope),
         }
+        if self.mcu_identity is not None:
+            out["mcu_identity"] = dict(self.mcu_identity)
+        if self.baseline_compared is not None:
+            out["baseline_compared"] = self.baseline_compared
+        return out
 
 
 def _exti_line_of(pin: str) -> int | None:
@@ -327,12 +345,13 @@ def check_mcu_resources(spec: dict[str, Any]) -> ResourceCheckResult:
     mcu = str(spec.get("mcu") or "").strip()
     profile = VERIFIED_MCU_PROFILES.get(mcu)
     if profile is None:
+        safe_mcu = _sanitize_mcu_token(mcu) if mcu else "<missing>"
         return ResourceCheckResult(
-            mcu=mcu or "<missing>",
+            mcu=safe_mcu,
             verified_profile=False,
             reference_manual=None,
             coverage_gaps=[
-                f"芯片 '{mcu or '<missing>'}' 未在已核验规则库中；禁止自动继承相似芯片约束，请查阅对应官方参考手册人工核对。"
+                f"芯片 '{safe_mcu}' 未在已核验规则库中；禁止自动继承相似芯片约束，请查阅对应官方参考手册人工核对。"
             ],
         )
 
@@ -859,7 +878,7 @@ def check_mcu_resources_file(path: Path) -> ResourceCheckResult:
 
     data = json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=_pairs_hook)
     if not isinstance(data, dict):
-        raise TypeError(f"{path}: 资源配置文件顶层必须为 JSON 对象")
+        raise TypeError("资源配置文件顶层必须为 JSON 对象")
     result = check_mcu_resources(data)
     for key, count in sorted(duplicates):
         result.findings.append(
@@ -872,3 +891,800 @@ def check_mcu_resources_file(path: Path) -> ResourceCheckResult:
             )
         )
     return result
+
+
+# ---------------------------------------------------------------------------
+# Standalone wheel-internal .ioc parser and P0-02 resource bridge
+# ---------------------------------------------------------------------------
+
+_IOC_HEX = frozenset("0123456789abcdefABCDEF")
+_IOC_GPIO_BASE_RE = re.compile(r"^(P[A-Z]\d+(?:_C)?)(?:$|(?=[-\s(/\[]))")
+_IOC_IP_IDX_RE = re.compile(r"^Mcu\.IP(0|[1-9]\d*)$")
+_IOC_DMA_REQ_RE = re.compile(r"^Dma\.Request(0|[1-9]\d*)$")
+_IOC_DMA_PARAM_RE = re.compile(r"^Dma\.([^.]+)\.(0|[1-9]\d*)\.([^.]+)$")
+_IOC_SH_ITEM_RE = re.compile(r"^SH\.([^.]+)\.(0|[1-9]\d*)$")
+_IOC_EXTI_SIG_RE = re.compile(r"^GPIO_EXTI(\d+)$")
+_IOC_PERIPH_SIG_RE = re.compile(r"^([A-Z][A-Z0-9]*\d+)_(.+)$")
+_SWD_SAFE_SIGNALS = frozenset({"SYS_JTMS-SWDIO", "SYS_JTCK-SWCLK", "SYS_SWDIO", "SYS_SWCLK"})
+_SYSTEM_OSC_SIGNALS = frozenset({"RCC_OSC_IN", "RCC_OSC_OUT", "RCC_OSC32_IN", "RCC_OSC32_OUT"})
+
+
+def _unescape_ioc(raw: str) -> str:
+    out: list[str] = []
+    i = 0
+    n = len(raw)
+    while i < n:
+        ch = raw[i]
+        if ch == "\\" and i + 1 < n:
+            nxt = raw[i + 1]
+            if nxt in ("t", "n", "r", "f"):
+                out.append({"t": "\t", "n": "\n", "r": "\r", "f": "\f"}[nxt])
+                i += 2
+            elif nxt == "u" and i + 6 <= n and all(c in _IOC_HEX for c in raw[i + 2 : i + 6]):
+                out.append(chr(int(raw[i + 2 : i + 6], 16)))
+                i += 6
+            else:
+                out.append(nxt)
+                i += 2
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
+def _parse_ioc_entries(text: str) -> list[tuple[str, str, int]]:
+    text = text.removeprefix("\ufeff")
+    lines = text.splitlines()
+    entries: list[tuple[str, str, int]] = []
+    i = 0
+    total = len(lines)
+    while i < total:
+        stripped = lines[i].lstrip(" \t\f")
+        if not stripped or stripped[0] in ("#", "!"):
+            i += 1
+            continue
+        start_line = i + 1
+        logical = stripped
+        while True:
+            bs = 0
+            idx = len(logical) - 1
+            while idx >= 0 and logical[idx] == "\\":
+                bs += 1
+                idx -= 1
+            if bs % 2 == 1:
+                logical = logical[:-1]
+                i += 1
+                if i < total:
+                    logical += lines[i].lstrip(" \t\f")
+                else:
+                    break
+            else:
+                break
+        i += 1
+        # Split on first unescaped '=' or ':'
+        n = len(logical)
+        j = 0
+        key_tokens: list[tuple[str, bool]] = []
+        sep = -1
+        while j < n:
+            ch = logical[j]
+            if ch == "\\" and j + 1 < n:
+                if (
+                    logical[j + 1] == "u"
+                    and j + 6 <= n
+                    and all(c in _IOC_HEX for c in logical[j + 2 : j + 6])
+                ):
+                    key_tokens.append((logical[j : j + 6], False))
+                    j += 6
+                else:
+                    key_tokens.append((logical[j : j + 2], False))
+                    j += 2
+            elif ch in ("=", ":"):
+                sep = j
+                break
+            else:
+                key_tokens.append((ch, ch in (" ", "\t", "\f")))
+                j += 1
+        if sep == -1:
+            raise ValueError(f"第 {start_line} 行不是有效的 .ioc 键值对")
+        while key_tokens and key_tokens[-1][1]:
+            key_tokens.pop()
+        raw_key = "".join(tok for tok, _ in key_tokens)
+        if not raw_key:
+            raise ValueError(f"第 {start_line} 行缺少键名")
+        val_start = sep + 1
+        while val_start < n and logical[val_start] in (" ", "\t", "\f"):
+            val_start += 1
+        entries.append((_unescape_ioc(raw_key), _unescape_ioc(logical[val_start:]), start_line))
+    if not entries:
+        raise ValueError(".ioc 文件不含任何有效键值对")
+    return entries
+
+
+def _normalize_ioc_pin(raw_pin: str) -> tuple[str, str | None]:
+    if raw_pin.startswith("VP_"):
+        return "virtual", None
+    m = _IOC_GPIO_BASE_RE.match(raw_pin)
+    if m:
+        return "physical", m.group(1)
+    return "physical", raw_pin.split()[0]
+
+
+_QUOTED_PATH_REDACT_RE = re.compile(
+    r'(?i)(["\'])(?:(?<![A-Za-z0-9_])[A-Za-z]:[\\/][^"\'\r\n]+|(?:\\\\|(?<!:)//)[A-Za-z0-9_.-]+[/\\][^"\'\r\n]+|/(?:Users|home|tmp|var|opt|etc|mnt|private|Volumes|root|usr|bin|sbin|srv|Applications|data|work|workspace|builds|projects|cygdrive|media|run|lib)/[^"\'\r\n]*)\1'
+)
+_PATH_REDACT_RE = re.compile(
+    r"(?i)(?:(?<![A-Za-z0-9_])[A-Za-z]:[\\/]|(?:\\\\|(?<!:)//)[A-Za-z0-9_.-]+[/\\]|(?:^|(?<=[\s'\"=(,]))/(?:Users|home|tmp|var|opt|etc|mnt|private|Volumes|root|usr|bin|sbin|srv|Applications|data|work|workspace|builds|projects|cygdrive|media|run|lib)/)(?:[^\s\"'<>|,;)}\]]+(?:\s+[^\s\"'<>|,;)}\]]*[\\/][^\s\"'<>|,;)}\]]*)*)"
+)
+
+
+def _redact_ioc_value(val: str) -> str:
+    if not val:
+        return val
+    import os as _os
+
+    s = val
+    for env_k in ("USERPROFILE", "HOME"):
+        hv = _os.environ.get(env_k, "").strip().strip('"')
+        if hv:
+            for form in (hv, hv.replace("\\", "/")):
+                if form and form in s:
+                    s = s.replace(form, "<path>")
+    s = _QUOTED_PATH_REDACT_RE.sub(r"\1<path>\1", s)
+    return _PATH_REDACT_RE.sub("<path>", s)
+
+
+def redact_obj_paths(obj: Any) -> Any:
+    """Recursively redact host absolute paths from both keys and string values."""
+    if isinstance(obj, dict):
+        return {_redact_ioc_value(str(k)): redact_obj_paths(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [redact_obj_paths(v) for v in obj]
+    if isinstance(obj, str):
+        return _redact_ioc_value(obj)
+    return obj
+
+
+_SAFE_MCU_ID_RE = re.compile(r"^[A-Za-z0-9()_\-.]+$")
+
+
+def _sanitize_mcu_token(val: str) -> str:
+    if not val:
+        return val
+    redacted = _redact_ioc_value(val)
+    if redacted != val:
+        return "<path>"
+    if not _SAFE_MCU_ID_RE.fullmatch(val):
+        return "<redacted_mcu_token>"
+    return val
+
+
+def _resolve_ioc_identity(
+    last_map: dict[str, str],
+) -> tuple[dict[str, Any] | None, dict[str, Any], list[str]]:
+    cpn = last_map.get("Mcu.CPN", "").strip()
+    user_name = last_map.get("Mcu.UserName", "").strip()
+    mcu_name = last_map.get("Mcu.Name", "").strip()
+    family = last_map.get("Mcu.Family", "").strip()
+    package = last_map.get("Mcu.Package", "").strip()
+
+    safe_cpn = _sanitize_mcu_token(cpn)
+    safe_user = _sanitize_mcu_token(user_name)
+    safe_mcu = _sanitize_mcu_token(mcu_name)
+    safe_family = _sanitize_mcu_token(family)
+    safe_package = _sanitize_mcu_token(package)
+
+    identity: dict[str, Any] = {
+        "selected_field": None,
+        "selected_value": None,
+        "canonical_mcu": None,
+        "cpn": safe_cpn or None,
+        "user_name": safe_user or None,
+        "mcu_name": safe_mcu or None,
+        "family": safe_family or None,
+        "package": safe_package or None,
+    }
+    gaps: list[str] = []
+
+    selected_profile: dict[str, Any] | None = None
+    for field_name, raw_val, safe_val in (
+        ("Mcu.CPN", cpn, safe_cpn),
+        ("Mcu.UserName", user_name, safe_user),
+        ("Mcu.Name", mcu_name, safe_mcu),
+    ):
+        if raw_val and raw_val in VERIFIED_MCU_PROFILES:
+            selected_profile = VERIFIED_MCU_PROFILES[raw_val]
+            identity["selected_field"] = field_name
+            identity["selected_value"] = safe_val
+            break
+
+    if selected_profile is None:
+        raw_desc = safe_cpn or safe_user or safe_mcu or "<missing>"
+        if mcu_name and not cpn and not user_name:
+            gaps.append(
+                f"仅存在通配或未登记芯片名 '{safe_mcu}'（缺少精确 Mcu.CPN / Mcu.UserName），"
+                "无法确认唯一已核验型号，返回 BLOCKED。"
+            )
+        else:
+            gaps.append(
+                f"芯片 '{raw_desc}' 未在已核验规则库中；禁止自动继承相似芯片约束。"
+            )
+        return None, identity, gaps
+
+    allowed_aliases: set[str] = set(selected_profile.get("identity_aliases", {selected_profile["mcu"]}))
+    valid_wildcards: set[str] = set(selected_profile.get("wildcard_names", set()))
+
+    # Cross-check EVERY non-empty identity field against selected canonical device identity (not merely shared pinout rules)
+    for field_name, raw_val, safe_val in (
+        ("Mcu.CPN", cpn, safe_cpn),
+        ("Mcu.UserName", user_name, safe_user),
+    ):
+        if raw_val and raw_val not in allowed_aliases:
+            gaps.append(
+                f"芯片标识冲突：{identity['selected_field']}={identity['selected_value']} "
+                f"({selected_profile['mcu']}) 与 {field_name}={safe_val} 不一致，拒绝自动判定。"
+            )
+    if mcu_name and mcu_name not in allowed_aliases and mcu_name not in valid_wildcards:
+        gaps.append(
+            f"芯片标识冲突：{identity['selected_field']}={identity['selected_value']} "
+            f"({selected_profile['mcu']}) 与 Mcu.Name={safe_mcu} 不一致，拒绝自动判定。"
+        )
+    if family and family != selected_profile.get("family"):
+        gaps.append(
+            f"芯片系列冲突：Mcu.Family={safe_family} 与已核验规则 {selected_profile.get('family')} 不符。"
+        )
+    if package and package != selected_profile.get("package"):
+        gaps.append(
+            f"芯片封装冲突：Mcu.Package={safe_package} 与已核验规则 {selected_profile.get('package')} 不符。"
+        )
+    if gaps:
+        return None, identity, gaps
+    identity["canonical_mcu"] = selected_profile["mcu"]
+    return selected_profile, identity, []
+
+
+def _extract_ioc_model(
+    entries: list[tuple[str, str, int]],
+) -> dict[str, Any]:
+    by_key_all: dict[str, list[tuple[str, int]]] = {}
+    last_map: dict[str, str] = {}
+    for k, v, ln in entries:
+        by_key_all.setdefault(k, []).append((v, ln))
+        last_map[k] = v
+
+    declared_ips: set[str] = set()
+    for k, v in last_map.items():
+        if _IOC_IP_IDX_RE.fullmatch(k) and v.strip():
+            declared_ips.add(v.strip())
+
+    # SH.<sig>.<idx> -> list of resolved peripheral signal names (e.g. TIM2_CH1)
+    sh_map: dict[str, list[str]] = {}
+    for k, v in last_map.items():
+        m = _IOC_SH_ITEM_RE.fullmatch(k)
+        if m and v.strip():
+            sig_token = v.split(",", 1)[0].strip()
+            if sig_token:
+                sh_map.setdefault(m.group(1), []).append(sig_token)
+
+    # Collect pin signals (preserving duplicate occurrences!)
+    pin_signals: list[tuple[str, str, str, int]] = []  # (raw_pin, pad, signal, line)
+    virtual_pins: list[str] = []
+    for k, occs in by_key_all.items():
+        if not k.endswith(".Signal") or k.count(".") != 1:
+            continue
+        raw_pin = k.removesuffix(".Signal")
+        kind, pad = _normalize_ioc_pin(raw_pin)
+        if kind == "virtual" or pad is None:
+            virtual_pins.append(raw_pin)
+            continue
+        for sig_val, ln in occs:
+            sig_clean = sig_val.strip()
+            if sig_clean:
+                pin_signals.append((raw_pin, pad, sig_clean, ln))
+
+    # Extract DMA requests and declared instances
+    dma_reqs: dict[int, str] = {}
+    dma_instances: dict[tuple[str, int], str] = {}
+    for k, v in last_map.items():
+        m_req = _IOC_DMA_REQ_RE.fullmatch(k)
+        if m_req and v.strip():
+            dma_reqs[int(m_req.group(1))] = v.strip()
+            continue
+        m_p = _IOC_DMA_PARAM_RE.fullmatch(k)
+        if m_p and m_p.group(3) == "Instance" and v.strip():
+            dma_instances[(m_p.group(1), int(m_p.group(2)))] = v.strip()
+
+    return {
+        "by_key_all": by_key_all,
+        "last_map": last_map,
+        "declared_ips": declared_ips,
+        "sh_map": sh_map,
+        "pin_signals": pin_signals,
+        "virtual_pins": sorted(set(virtual_pins)),
+        "dma_reqs": dma_reqs,
+        "dma_instances": dma_instances,
+    }
+
+
+def _resolve_pin_bindings(
+    model: dict[str, Any],
+) -> tuple[
+    list[dict[str, Any]],
+    list[dict[str, Any]],
+    list[dict[str, Any]],
+    dict[str, list[tuple[str, str]]],
+    list[str],
+]:
+    """Map IOC pin signals into check_mcu_resources inputs + per-pad peripheral binding index."""
+    peripherals: list[dict[str, Any]] = []
+    gpios: list[dict[str, Any]] = []
+    extis: list[dict[str, Any]] = []
+    pad_periph_bindings: dict[str, list[tuple[str, str]]] = {}
+    extra_gaps: list[str] = []
+
+    for raw_pin, pad, sig_val, _ln in model["pin_signals"]:
+        if sig_val in _SWD_SAFE_SIGNALS or sig_val in _SYSTEM_OSC_SIGNALS:
+            continue
+        if sig_val in ("GPIO_Output", "GPIO_Input", "GPIO_Analog"):
+            gpios.append({"name": f"{raw_pin}:{sig_val}", "pin": pad, "enabled": True})
+            continue
+        m_exti = _IOC_EXTI_SIG_RE.fullmatch(sig_val)
+        if m_exti:
+            extis.append({"name": raw_pin, "pin": pad, "enabled": True})
+            gpios.append({"name": f"{raw_pin}:{sig_val}", "pin": pad, "enabled": True})
+            continue
+
+        resolved_targets = model["sh_map"].get(sig_val)
+        candidates = resolved_targets if resolved_targets else [sig_val]
+        for target in candidates:
+            m_ps = _IOC_PERIPH_SIG_RE.fullmatch(target)
+            if m_ps:
+                inst, sig_name = m_ps.group(1), m_ps.group(2)
+                # Normalize Timer ETR/CH suffix only when not resolved via SH (e.g., S_TIM2_CH1_ETR)
+                peripherals.append({"instance": inst, "pins": {sig_name: pad}, "enabled": True})
+                pad_periph_bindings.setdefault(pad, []).append((inst, sig_name))
+            else:
+                extra_gaps.append(
+                    f"无法将引脚 {pad} 的信号 '{_redact_ioc_value(target)}' 映射至标准外设规则。"
+                )
+
+    return peripherals, gpios, extis, pad_periph_bindings, extra_gaps
+
+
+def _check_ioc_index_consistency(last_map: dict[str, str]) -> list[tuple[str, str]]:
+    """Verify Mcu.IPNb / Mcu.PinsNb / Dma.RequestsNb match contiguous 0..N-1 entries."""
+    issues: list[tuple[str, str]] = []
+    specs = (
+        ("Mcu.IPNb", re.compile(r"^Mcu\.IP(\d+)$")),
+        ("Mcu.PinsNb", re.compile(r"^Mcu\.Pin(\d+)$")),
+        ("Dma.RequestsNb", re.compile(r"^Dma\.Request(\d+)$")),
+    )
+    for count_key, item_re in specs:
+        present_idxs = sorted(int(m.group(1)) for k in last_map if (m := item_re.fullmatch(k)))
+        raw_cnt = last_map.get(count_key)
+        if raw_cnt is None and not present_idxs:
+            continue
+        if raw_cnt is None:
+            issues.append((count_key, f"存在索引条目但缺失计数键 {count_key}。"))
+            continue
+        try:
+            declared = int(raw_cnt.strip())
+        except ValueError:
+            issues.append((count_key, f"{count_key} 不是有效整数（{_redact_ioc_value(raw_cnt)}）。"))
+            continue
+        expected = list(range(declared))
+        if present_idxs != expected:
+            issues.append(
+                (
+                    count_key,
+                    f"{count_key}={declared} 与实际索引列表 {present_idxs[:10]} 不一致。",
+                )
+            )
+    return issues
+
+
+def _read_ioc_text_strict(path: Path) -> str:
+    raw = path.read_bytes()
+    if b"\x00" in raw:
+        raise ValueError("contains_nul_byte")
+    payload = raw[3:] if raw.startswith(b"\xef\xbb\xbf") else raw
+    return payload.decode("utf-8", errors="strict")
+
+
+def check_mcu_resources_from_ioc(
+    ioc_path: Path,
+    *,
+    baseline_ioc_path: Path | None = None,
+) -> ResourceCheckResult:
+    """P0-02：直接从 .ioc（及可选基线 .ioc）运行已核验芯片的资源冲突与用途替换检查."""
+    try:
+        cand_entries = _parse_ioc_entries(_read_ioc_text_strict(ioc_path))
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
+        return ResourceCheckResult(
+            mcu="<unreadable>",
+            verified_profile=False,
+            reference_manual=None,
+            coverage_gaps=[f"候选 .ioc 无法读取或解码（{type(exc).__name__}）。"],
+            mcu_identity={},
+            baseline_compared=False,
+        )
+    cand_model = _extract_ioc_model(cand_entries)
+    profile, identity, id_gaps = _resolve_ioc_identity(cand_model["last_map"])
+
+    if profile is None:
+        return ResourceCheckResult(
+            mcu=str(
+                identity["selected_value"]
+                or identity["cpn"]
+                or identity["user_name"]
+                or identity["mcu_name"]
+                or "<missing>"
+            ),
+            verified_profile=False,
+            reference_manual=None,
+            coverage_gaps=id_gaps,
+            mcu_identity=identity,
+            baseline_compared=False,
+        )
+
+    peripherals, gpios, extis, cand_bindings, extra_gaps = _resolve_pin_bindings(cand_model)
+    spec: dict[str, Any] = {
+        "mcu": profile["mcu"],
+        "peripherals": peripherals,
+        "gpios": gpios,
+        "exti": extis,
+        # DMA is validated directly below to preserve IOC declared Instance values.
+        "dma": [],
+    }
+    res = check_mcu_resources(spec)
+    res.mcu_identity = identity
+    res.baseline_compared = False
+    ref = profile["reference_manual"]
+
+    for gap in extra_gaps:
+        if gap not in res.coverage_gaps:
+            res.coverage_gaps.append(gap)
+
+    # 1. Duplicate keys & broken indices in candidate .ioc
+    for key, occs in sorted(cand_model["by_key_all"].items()):
+        if len(occs) > 1:
+            lines_str = ",".join(str(ln) for _, ln in occs)
+            res.findings.append(
+                ResourceFinding(
+                    code="duplicate_ioc_key",
+                    severity="conflict",
+                    resource=key,
+                    detail=f".ioc 存在重复键 '{key}'（行 {lines_str}），禁止以后值静默覆盖前值。",
+                    evidence_ref=ref,
+                )
+            )
+    for idx_key, idx_msg in _check_ioc_index_consistency(cand_model["last_map"]):
+        res.findings.append(
+            ResourceFinding(
+                code="ioc_index_mismatch",
+                severity="conflict",
+                resource=idx_key,
+                detail=f"候选 .ioc 索引损坏：{idx_msg}",
+                evidence_ref=ref,
+            )
+        )
+
+    # 2. Exact per-pin SWD debug pin protection (PA13=SYS_JTMS-SWDIO, PA14=SYS_JTCK-SWCLK on verified F103)
+    swd_pin_signals: dict[str, str] = profile.get("debug_swd_pin_signals", {})
+    cand_signals_by_pad: dict[str, list[str]] = {}
+    for _raw_pin, pad, sig_val, _ln in cand_model["pin_signals"]:
+        cand_signals_by_pad.setdefault(pad, []).append(sig_val)
+    for swd_pin, expected_sig in sorted(swd_pin_signals.items()):
+        assigned = cand_signals_by_pad.get(swd_pin, [])
+        if not assigned:
+            res.findings.append(
+                ResourceFinding(
+                    code="protected_pin_removed",
+                    severity="conflict",
+                    resource=swd_pin,
+                    detail=(
+                        f"已核验调试口引脚 {swd_pin} 缺失必需信号 {expected_sig}（被删除或未配置），"
+                        "未获明确释放调试接口授权前禁止移除 SWD。"
+                    ),
+                    evidence_ref=ref,
+                )
+            )
+            continue
+        for sig_val in assigned:
+            if sig_val != expected_sig:
+                res.findings.append(
+                    ResourceFinding(
+                        code="protected_pin_reassigned",
+                        severity="conflict",
+                        resource=swd_pin,
+                        detail=(
+                            f"已核验调试口引脚 {swd_pin} 应保持 {expected_sig}，实际配置为 '{sig_val}'，"
+                            "未获明确释放调试接口授权前禁止错配或覆盖 SWD。"
+                        ),
+                        evidence_ref=ref,
+                    )
+                )
+
+    # 3. DMA single-request instance validation + channel conflict check
+    dma_map: dict[str, str] = profile["dma1_requests"]
+    declared_ch_owners: dict[str, list[str]] = {}
+    checked_dma_channels: set[str] = set()
+    for idx, req_name in sorted(cand_model["dma_reqs"].items()):
+        declared_inst = cand_model["dma_instances"].get((req_name, idx), "").strip()
+        expected_ch = dma_map.get(req_name)
+        if expected_ch is None:
+            res.coverage_gaps.append(
+                f"DMA 请求 '{req_name}' 不在 {profile['mcu']} 已核验 DMA1 映射表中。"
+            )
+            if declared_inst:
+                declared_ch_owners.setdefault(declared_inst, []).append(req_name)
+            continue
+        if declared_inst:
+            checked_dma_channels.add(declared_inst)
+            declared_ch_owners.setdefault(declared_inst, []).append(req_name)
+            if declared_inst.upper() != expected_ch.upper():
+                res.findings.append(
+                    ResourceFinding(
+                        code="dma_instance_mismatch",
+                        severity="conflict",
+                        resource=f"{req_name}={declared_inst}",
+                        detail=(
+                            f"DMA 请求 '{req_name}' 在 .ioc 中声明为 {declared_inst}，"
+                            f"但 {profile['mcu']} 官方固定映射为 {expected_ch}。"
+                        ),
+                        evidence_ref=ref,
+                    )
+                )
+        else:
+            checked_dma_channels.add(expected_ch)
+            declared_ch_owners.setdefault(expected_ch, []).append(req_name)
+
+    for ch, owners in sorted(declared_ch_owners.items()):
+        if len(owners) > 1:
+            unique_owners = sorted(owners)
+            res.findings.append(
+                ResourceFinding(
+                    code="dma_channel_conflict",
+                    severity="conflict",
+                    resource=ch,
+                    detail=(
+                        f"{ch} 同时被多个 DMA 请求争用：{', '.join(unique_owners)}。"
+                    ),
+                    evidence_ref=ref,
+                )
+            )
+    res.checked_scope["checked_dma_channels"] = sorted(checked_dma_channels)
+    res.checked_scope["virtual_pins"] = cand_model["virtual_pins"]
+
+    # 4. Baseline validation & reassignment check (required_signal_removed & same-MCU check)
+    if baseline_ioc_path is not None:
+        base_valid = True
+        base_entries: list[tuple[str, str, int]] = []
+        try:
+            base_entries = _parse_ioc_entries(_read_ioc_text_strict(baseline_ioc_path))
+        except (OSError, UnicodeDecodeError, ValueError) as exc:
+            base_valid = False
+            res.verified_profile = False
+            res.coverage_gaps.append(
+                f"基线 .ioc 无法读取或为空（{_redact_ioc_value(str(exc))}），拒绝声明已基线对照。"
+            )
+        if base_valid:
+            base_model = _extract_ioc_model(base_entries)
+            base_dups = sorted(k for k, occs in base_model["by_key_all"].items() if len(occs) > 1)
+            if base_dups:
+                base_valid = False
+                res.verified_profile = False
+                res.coverage_gaps.append(
+                    f"基线 .ioc 存在重复键（{', '.join(base_dups[:5])}），无法作为可信基线进行对照。"
+                )
+            base_idx_issues = _check_ioc_index_consistency(base_model["last_map"])
+            if base_idx_issues:
+                base_valid = False
+                res.verified_profile = False
+                res.coverage_gaps.append(
+                    f"基线 .ioc 存在索引损坏（{'; '.join(msg for _, msg in base_idx_issues[:3])}），无法作为可信基线。"
+                )
+            base_profile, _base_id, base_id_gaps = _resolve_ioc_identity(base_model["last_map"])
+            if base_profile is None:
+                base_valid = False
+                res.verified_profile = False
+                res.coverage_gaps.append(
+                    "基线 .ioc 芯片身份未核验或存在冲突："
+                    + ("；".join(base_id_gaps) if base_id_gaps else "未知原因")
+                )
+            elif base_profile["mcu"] != profile["mcu"]:
+                base_valid = False
+                res.verified_profile = False
+                res.coverage_gaps.append(
+                    f"基线芯片 {base_profile['mcu']} 与候选芯片 {profile['mcu']} 不一致，拒绝跨芯片基线对照。"
+                )
+            elif (
+                not base_model["pin_signals"]
+                or "Mcu.PinsNb" not in base_model["last_map"]
+                or "Mcu.IPNb" not in base_model["last_map"]
+            ):
+                base_valid = False
+                res.verified_profile = False
+                res.coverage_gaps.append(
+                    "基线 .ioc 缺少完整的引脚或外设声明（Mcu.PinsNb / Mcu.IPNb / *.Signal），无法作为可信基线。"
+                )
+            else:
+                base_swd_map: dict[str, list[str]] = {}
+                for _rp, bpad, bsig, _bln in base_model["pin_signals"]:
+                    base_swd_map.setdefault(bpad, []).append(bsig)
+                for swd_pin, exp_sig in sorted(swd_pin_signals.items()):
+                    if base_swd_map.get(swd_pin) != [exp_sig]:
+                        base_valid = False
+                        res.verified_profile = False
+                        res.coverage_gaps.append(
+                            f"基线 .ioc 调试口 {swd_pin} 未声明必需信号 {exp_sig}，基线不完整。"
+                        )
+                        break
+
+            if base_valid:
+                res.baseline_compared = True
+                _, _, _, base_bindings, _ = _resolve_pin_bindings(base_model)
+
+                cand_periph_sigs: dict[str, set[str]] = {}
+                for pairs in cand_bindings.values():
+                    for inst, sig_name in pairs:
+                        cand_periph_sigs.setdefault(inst, set()).add(sig_name)
+
+                for pad, pairs in sorted(base_bindings.items()):
+                    for inst, sig_name in pairs:
+                        still_enabled = (
+                            inst in cand_model["declared_ips"] or inst in cand_periph_sigs
+                        )
+                        if not still_enabled:
+                            continue
+                        if sig_name not in cand_periph_sigs.get(inst, set()):
+                            new_sigs = [s for _, p, s, _ in cand_model["pin_signals"] if p == pad]
+                            res.findings.append(
+                                ResourceFinding(
+                                    code="required_signal_removed",
+                                    severity="conflict",
+                                    resource=f"{inst}.{sig_name}({pad})",
+                                    detail=(
+                                        f"外设 {inst} 仍处于启用状态，但原引脚 {pad} 的必要信号 {inst}_{sig_name} "
+                                        f"被移除或替换为 {new_sigs or ['<unassigned>']}，且未迁移至合法整组复用。"
+                                    ),
+                                    evidence_ref=ref,
+                                )
+                            )
+    else:
+        unchecked = list(res.checked_scope.get("unchecked_aspects", []))
+        unchecked.append("未提供 --baseline-ioc，无法核对历史引脚用途是否被静默替换")
+        res.checked_scope["unchecked_aspects"] = unchecked
+
+    return res
+
+
+def evaluate_pre_generation_gate(
+    ioc_rc: int,
+    ioc_report: dict[str, Any] | None,
+    res_rc: int,
+    res_report: dict[str, Any] | None,
+    *,
+    require_baseline: bool = True,
+) -> dict[str, Any]:
+    """R1-P0-05 统一生成前门禁：同时校验进程退出码、结构状态、资源状态、身份与基线覆盖."""
+    reasons: list[str] = []
+    decision = "ALLOW"
+
+    if ioc_rc != 0 or not isinstance(ioc_report, dict):
+        reasons.append(f"ioc_check_failed:rc={ioc_rc}")
+        decision = "FAIL"
+    elif ioc_report.get("status") != "no_structural_issues":
+        reasons.append(f"ioc_status_not_clean:{ioc_report.get('status')}")
+        decision = "FAIL"
+    elif ioc_report.get("exit_code") != 0:
+        reasons.append(f"ioc_exit_code_missing_or_nonzero:{ioc_report.get('exit_code')}")
+        decision = "FAIL"
+    else:
+        ioc_issues = ioc_report.get("issues")
+        if not isinstance(ioc_issues, list) or len(ioc_issues) > 0:
+            reasons.append("ioc_issues_missing_or_not_empty")
+            decision = "FAIL"
+        ioc_diff = ioc_report.get("diff")
+        if ioc_diff is not None and (not isinstance(ioc_diff, dict) or ioc_diff.get("reliable") is not True):
+            reasons.append("ioc_diff_unreliable")
+            decision = "FAIL"
+
+    if not isinstance(res_report, dict):
+        reasons.append("resource_report_missing")
+        if decision != "FAIL":
+            decision = "BLOCK"
+        return {
+            "allowed": False,
+            "decision": decision,
+            "reasons": reasons,
+            "non_blocking_unknowns": [],
+            "board_verified": False,
+        }
+
+    res_status = res_report.get("status")
+    data = res_report.get("data")
+    if res_rc != 0 or res_status == "FAIL":
+        reasons.append(f"resource_check_failed:rc={res_rc},status={res_status}")
+        decision = "FAIL"
+    elif res_status == "BLOCKED":
+        reasons.append("resource_check_blocked")
+        if decision != "FAIL":
+            decision = "BLOCK"
+    elif res_status not in ("PASS", "CONDITIONAL_PASS"):
+        reasons.append(f"resource_status_invalid_or_missing:{res_status}")
+        if decision != "FAIL":
+            decision = "BLOCK"
+
+    non_blocking_unknowns: list[str] = []
+    if not isinstance(data, dict):
+        reasons.append("resource_data_missing")
+        if decision != "FAIL":
+            decision = "BLOCK"
+    else:
+        cc = data.get("conflict_count")
+        if not isinstance(cc, int) or isinstance(cc, bool):
+            reasons.append("resource_conflict_count_missing_or_invalid")
+            if decision != "FAIL":
+                decision = "BLOCK"
+        elif cc != 0:
+            reasons.append(f"resource_conflicts:{cc}")
+            decision = "FAIL"
+        if data.get("verified_profile") is not True:
+            reasons.append("mcu_profile_unverified")
+            if decision != "FAIL":
+                decision = "BLOCK"
+        mcu_id = data.get("mcu_identity")
+        if not isinstance(mcu_id, dict) or not isinstance(mcu_id.get("canonical_mcu"), str) or not mcu_id.get("canonical_mcu", "").strip():
+            reasons.append("mcu_identity_missing_or_incomplete")
+            if decision != "FAIL":
+                decision = "BLOCK"
+        if require_baseline and data.get("baseline_compared") is not True:
+            reasons.append("baseline_not_compared")
+            if decision != "FAIL":
+                decision = "BLOCK"
+        gaps = data.get("coverage_gaps")
+        if not isinstance(gaps, list):
+            reasons.append("coverage_gaps_field_missing_or_invalid")
+            if decision != "FAIL":
+                decision = "BLOCK"
+        elif gaps:
+            reasons.append(f"coverage_gaps_present:{len(gaps)}")
+            if decision != "FAIL":
+                decision = "BLOCK"
+        findings = data.get("findings")
+        if not isinstance(findings, list):
+            reasons.append("findings_field_missing_or_invalid")
+            if decision != "FAIL":
+                decision = "BLOCK"
+        else:
+            for finding in findings:
+                if not isinstance(finding, dict):
+                    reasons.append("invalid_finding_entry")
+                    if decision != "FAIL":
+                        decision = "BLOCK"
+                    continue
+                sev = finding.get("severity")
+                code = str(finding.get("code") or "unknown")
+                if sev == "conflict":
+                    reasons.append(f"resource_conflict_finding:{code}")
+                    decision = "FAIL"
+                elif sev == "unknown":
+                    if code == "missing_boot0_config":
+                        non_blocking_unknowns.append(code)
+                    else:
+                        reasons.append(f"blocking_unknown_finding:{code}")
+                        if decision != "FAIL":
+                            decision = "BLOCK"
+                elif sev != "advisory":
+                    reasons.append(f"invalid_finding_severity:{sev}")
+                    if decision != "FAIL":
+                        decision = "BLOCK"
+
+    return {
+        "allowed": decision == "ALLOW" and not reasons,
+        "decision": decision,
+        "reasons": reasons,
+        "non_blocking_unknowns": sorted(set(non_blocking_unknowns)),
+        "board_verified": False,
+    }

@@ -87,3 +87,40 @@ def test_invalid_inputs_are_never_skipped(checkout: Path, args: tuple[str, ...])
         elf.write_bytes(prefix + tables + bytes(112) + b"app_selftest_run\0")
         broken = _run(checkout, *args, f"{DRIVERS}::test_dock_v2_elf")
         assert broken.returncode == 1 and f"ELF {reason}越界" in broken.stdout, broken
+
+
+def test_cubemx_e2e_marker_requires_explicit_flag_and_respects_require_full(
+    checkout: Path,
+) -> None:
+    """P3-T6: --require-full must NOT enable cubemx_e2e; explicit flag skips or fails on missing deps."""
+    e2e_probe = checkout / "tests/integration/test_e2e_gate_probe.py"
+    e2e_probe.parent.mkdir(parents=True, exist_ok=True)
+    e2e_probe.write_text(
+        "import pytest\n\n"
+        "@pytest.mark.cubemx_e2e\n"
+        "def test_requires_balance_and_tools(balance_zip, arm_gcc_toolchain, gnu_make_bin):\n"
+        "    assert balance_zip.exists()\n",
+        encoding="utf-8",
+    )
+    public = f"{PACKAGING}::test_repo_inputs_untouched_and_no_embeddedskills_created"
+    probe = "tests/integration/test_e2e_gate_probe.py"
+
+    # Default run and --require-full must deselect cubemx_e2e without running or failing it.
+    for extra in ((), ("--require-full",)):
+        res = _run(checkout, *extra, public, probe)
+        assert res.returncode == 0, res
+        assert "1 passed" in res.stdout and "1 deselected" in res.stdout, res
+        assert "skipped" not in res.stdout and "failed" not in res.stdout, res
+
+    # Explicit --run-cubemx-e2e without --require-full skips when local dependencies are missing.
+    opt = _run(checkout, "--run-cubemx-e2e", public, probe)
+    assert opt.returncode == 0, opt
+    assert "1 passed, 1 skipped" in opt.stdout, opt
+    assert "PID_Project_Balance_Car.zip" in opt.stdout, opt
+
+    # Explicit --run-cubemx-e2e --require-full fails when local dependencies are missing.
+    strict = _run(checkout, "--run-cubemx-e2e", "--require-full", public, probe)
+    assert strict.returncode == 1, strict
+    assert "1 passed" in strict.stdout and "skipped" not in strict.stdout, strict
+    assert ("1 error" in strict.stdout or "1 failed" in strict.stdout), strict
+    assert "PID_Project_Balance_Car.zip" in strict.stdout, strict

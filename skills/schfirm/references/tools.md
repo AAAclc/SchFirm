@@ -47,11 +47,28 @@
 | RTOS | `stm32-freertos-developer` | `scripts/freertos_config_check.py <FreeRTOSConfig.h> --json`（不带 `-o`） | 带 `-o/--output` 写文件；**仅当目标工程已使用 FreeRTOS 时加载，绝不自动引入 RTOS** | 直接核对 `FreeRTOSConfig.h` 与 NVIC 优先级分组 |
 | EDA 连接 | `easyeda-agent` | `easyeda health`、`project info/doc`、`sch pages/list/read/status/connectivity/nets`（确认当前打开的是同一工程且无落盘） | `easyeda sch netlist`（会写 `.easyeda/artifacts/`）、所有 `place/wire/modify/delete/save/apply`（**SchFirm 永久禁止改写原理图与 PCB**） | `schfirm read-netlist <exported-sch.json>`、`schfirm inspect-v3 <page.esch2>` |
 
-## 3. 隔离环境与缺失处理
+## 3. 独立使用与无工具环境降级（V01 / V06）
 
-- **纯核心包模式**：设置环境变量 `SCHFIRM_SKILL_ROOTS=""` 即可验证在未安装任何配套 Skill 时，SchFirm 仍可完成离线网表分析与原生工程发现，且零报错、零写入。
-- **缺依赖时的正确行为**：例如缺少 `python-can`、`riscv-none-elf-gcc`、`cppcheck` 或硬件探针时，明确记录受阻项和缺失依赖，继续完成所有可独立完成的分析与构建核对，不静默跳过也不假装通过。
-- **探针互斥规则**：同一目标板同一时刻只能启用一个调试后端（`jlink` / `openocd` / `probe-rs` / `stm32-debug` / `embedded-debugger` / `STM32_Programmer_CLI`），避免 USB 探针争抢导致误判硬件故障。
+- 宿主可以直接打开本 Skill 目录中的 `SKILL.md`。没有 Python 时，由 AI 直接核对用户提供的文本、网表、配置与日志，按 [配置编辑与离线核对](ioc-editing.md) 人工逐键核查，并在报告中明示未执行随附脚本。不在后台下载安装，也不依赖其他 Skill。
+- 有 Python 3.11+ 时，从本 Skill 目录运行三项零依赖只读脚本（输出脱敏 JSON，不修改工程，不枚举端口）：
+  - `python -I -B -S scripts/check_env.py [--cubemx <路径>] [--path-only] [--verify-launch] [--probe-gui] [--target-db <DB>] [--target-fw <FW>]`：探测六大 STM32 工具（`stm32cubemx`、`stm32cubeide`、`stm32cubeclt`、`arm-none-eabi-gcc` 及其 binutils、`make`/`mingw32-make`/`gmake`、`stm32cube_firmware` 与 DB 缓存）及辅助工具。严格区分四态：**`not_found`**（未发现）、**`installed`**（仅有安装记录/目录/静态固件包）、**`discoverable`**（已定位可执行文件，未探活）、**`executable`**（仅在显式 `--verify-launch` 下探活通过预期输出；GUI 工具默认不启动，仅显式 `--probe-gui` 限时探测）；`end_to_end_verified` 恒为 `false`，端到端验证只能由具体任务的闭环证据签出。同时检出安装登记版本与二进制静态版本不一致（`version_mismatch`）。
+  - `python -I -B -S scripts/check_ioc.py <文件.ioc> [--diff <副本.ioc>]`：离线检查 `.ioc` 结构、跨段不变量与键级差异。
+  - `python -I -B -S scripts/audit_project.py <snapshot|preflight|parse-cubemx-log|compare-projects|compare-builds> ...`：执行字节级工程快照与 `USER CODE` 核验、版本/DB/FW 与构建可移植性预检、CubeMX 日志门禁、三模式工程对比与构建覆盖/归因核验。
+- **独立能力与混合环境降级（V06）**：逐项记录静态检查、代码生成、构建已有源码、产物分析与硬件授权（`candidate / ready / missing / blocked / unknown`），不得以单一档位阻止其余可独立完成的工作：
+
+| 环境组合 | 仍能完成的工作 | 强制声明的限制与未验证项 |
+| --- | --- | --- |
+| **T0 · 仅有 AI 与文件** | 分析原理图/工程、人工逐键核对、获准后输出副本草稿与差异说明 | 脚本核对、生成、编译、产物与实板均标 `NOT_RUN` |
+| **T1 · 有 Python（无外部工具）** | `check_env.py`、`check_ioc.py --diff`、`audit_project.py snapshot/preflight`（有完整 CLI 时补 `read-netlist` 与 `check-resources --from-ioc`） | 代码生成、编译、产物与实板标 `NOT_RUN`（缺可选工具） |
+| **T2 · Python + 可用 CubeMX（缺编译链）** | 获授权后在独立副本生成代码，执行 `parse-cubemx-log` 与 `compare-projects` 核验用户区与源码差异 | 干净编译、链接、告警增量、产物与实板标 `NOT_RUN` |
+| **T3 · 完整工具链** | 完成生成、干净编译、唯一覆盖率、链接与有效符号/反汇编核验 | 烧录、电气波形、外接模块与整机工况标 `NOT_RUN`（L3/L4 待测） |
+| **T4 · 有实物及逐项授权** | 在安全前提下执行已授权烧录与台架/整板观测 | 仅对实测板卡、镜像与工况下结论，不从工具发现推断硬件授权 |
+| **`mixed` · 有编译器、无 CubeMX** | 可独立验证既有源码的干净构建与产物 | 须注明源码来源，禁止宣称最新 `.ioc` 修改已生成生效 |
+| **`mixed` · 有 CubeMX、无 Python** | AI 按兼容预检清单操作，获授权调用 CubeMX 并人工比对差异 | 不得声称运行了随附 Python 脚本 |
+| **`mixed` · 仅发现候选、缺 DB/FW 或启动失败** | 保留候选与受阻原因，继续其他独立检查 | 严禁标为 T2 就绪，不得把假候选或未启动工具当作已验证 |
+
+- 最终结果统一按 **`静态结构 / 代码生成 / 干净编译 / 产物核验 / 实板验证`** 五栏分别报告 `PASS / CONDITIONAL_PASS / FAIL / BLOCKED / NOT_RUN`，并保留证据来源与缺口。
+- 需要 CLI 解析原生工程或运行芯片级资源检查时，源码用户可在仓库根目录用 `uv sync --frozen` 准备独立环境，核心 ZIP 用户按 `INSTALL.md` 安装 wheel；仅在获准准备环境时运行，不修改系统 PATH 或全局 Python。
 
 ## 4. 工具异常恢复、分类优先级、重试上限与停止条件
 

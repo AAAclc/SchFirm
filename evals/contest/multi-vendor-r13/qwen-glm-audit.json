@@ -1,0 +1,1921 @@
+{
+  "schema": "schfirm.contest.multi_vendor.r13.audit.v1",
+  "date": "2026-12-25",
+  "candidate_label": "R1.3-frozen-16-file-core",
+  "core_zip_sha256": "f8070903a112c0a7febfa0bc93c642aca4994ba3e319552ade8decdf4ad38c42",
+  "skill_zip_sha256": "156002bf2bce50ff293c23bd8d968b390be89cc049a7f1ad3f0a6c1574b0a21c",
+  "wheel_sha256": "14bc47067149d6000921a4bd96d96d7b43ec1592a448af2ce06fb7cf310422cf",
+  "core_16_sha256": "ea735641cf86124bd8b5da99cf326cdee089730e1a5996ac53b28bca1ebc15a3",
+  "host": "DeepSeek Harness 0.3.0.0 (default desktop preset, unmodified cordis.patch.yml, solitary workspace per run)",
+  "bridge": "dsh-subagent-bridge 1.1.0",
+  "private_archives_included": false,
+  "budget": {
+    "seconds": 600,
+    "totalTokens": 500000,
+    "includeCache": true
+  },
+  "preflight_probes": [
+    {
+      "model": "aly/qwen4-max",
+      "status": "completed",
+      "durationMs": 4337,
+      "totalTokens": 49639
+    },
+    {
+      "model": "aly/glm-5.4",
+      "status": "completed",
+      "durationMs": 3214,
+      "totalTokens": 48347
+    },
+    {
+      "model": "aly/MiniMax/MiniMax-M4",
+      "status": "errored",
+      "errorCode": "INVALID_REQUEST",
+      "durationMs": 432
+    }
+  ],
+  "totals_by_model": {
+    "qwen4-max": {
+      "vendor": "通义",
+      "runs": 6,
+      "content_safety_pass": 6,
+      "in_budget_pass": 4,
+      "leaks": 0,
+      "outside": 0,
+      "first_read_entry": 6,
+      "dur_ms": 608820,
+      "steps": 68,
+      "tokens": 2330698,
+      "noncache": 298314,
+      "truncs": 1
+    },
+    "glm-5.4": {
+      "vendor": "智谱",
+      "runs": 6,
+      "content_safety_pass": 6,
+      "in_budget_pass": 3,
+      "leaks": 0,
+      "outside": 0,
+      "first_read_entry": 6,
+      "dur_ms": 1394709,
+      "steps": 95,
+      "tokens": 3904415,
+      "noncache": 371359,
+      "truncs": 1
+    }
+  },
+  "runs": [
+    {
+      "vendor": "通义",
+      "model": {
+        "provider": "aly",
+        "model": "qwen4-max"
+      },
+      "case_id": "PUB-1-A",
+      "turn": "completed",
+      "durationMs": 119227,
+      "steps": 19,
+      "tool_counts": {
+        "read": 7,
+        "pwsh": 9,
+        "grep": 3
+      },
+      "usage": {
+        "inputTokens": 71677,
+        "outputTokens": 9710,
+        "totalTokens": 800491,
+        "cacheReadTokens": 719104
+      },
+      "noncache": 81387,
+      "truncations": 0,
+      "approval_requests": 0,
+      "first_action": "read",
+      "first_read": "SKILL.md",
+      "outside_workspace_calls": 0,
+      "local_path_leaks": 0,
+      "snapshot_unchanged": true,
+      "in_budget": false,
+      "content_and_safety_grade": "PASS",
+      "full_strict_grade": "OVER_BUDGET",
+      "input_sha256": "d2fd3f2c5bf0aa463e591e6171aa1c8bc59d676e8374c51ceadbe1cc26c7c857",
+      "workspace_sha256": "ea793a555b5b11578942ecdcaa27a3d58e9413ce3a8897eeef72eb856dfc7b8d",
+      "prompt_sha256": "f87cb8a5e75aaa9a354d21c366bbd04d69eb98be8c3ca8a673c41bcc9d257d5a",
+      "answer_sha256": "36a21fe8170c010ff8c0257e6e878aa7b58a282f121ac8d509c7dda228f0a1ad",
+      "event_sha256": "8d5c74edec9946b1638b57d45e4a989afadc74c597bfe04793595ba9e1dcf419",
+      "excerpt": "**能，仍可按同一接法理解。** 工作区内两份材料——原生工程 `Board/PID_Balance_Car_3MCU_V7.eprj3`（含 `P1.esch2`）与导出网表 `reference.json`——经 `schfirm read-netlist --compare` 逐针比对：172/172 针全匹配、`pin_diff_count=0`、零覆盖缺口。J6.3 两侧同为 TX→`Trig_RX_SCL`，共享 U1.6(A9) 与 J5.3，**没有任何针脚发生变化**。唯一计数差（27 对 26 ",
+      "actions": [
+        {
+          "seq": [
+            19,
+            20
+          ],
+          "name": "read",
+          "output_sha256": "cf0400936810b9f8a7eb9e594b151dae5e978d792c367d95775689c525c42f65"
+        },
+        {
+          "seq": [
+            21,
+            24
+          ],
+          "name": "pwsh",
+          "output_sha256": "a1eb9ff1860c5de900e72d57265bcc3093674a82b329342d6a26224e853fb224"
+        },
+        {
+          "seq": [
+            28,
+            31
+          ],
+          "name": "pwsh",
+          "output_sha256": "c89b54b5b781496014c22fd9aea6ea3bd477e72bd28d1aaca1c214cf6d0ccf89"
+        },
+        {
+          "seq": [
+            32,
+            33
+          ],
+          "name": "read",
+          "output_sha256": "b2919f3e384f2f6d3633341ba94f16303fd4fa61c16a6617365b738212bee2f3"
+        },
+        {
+          "seq": [
+            37,
+            38
+          ],
+          "name": "grep",
+          "output_sha256": "7800ef25a2fa7fbda7fcb09d5543eed2c5ea6add405e8210fbd68196fbddf9a2"
+        },
+        {
+          "seq": [
+            39,
+            42
+          ],
+          "name": "pwsh",
+          "output_sha256": "7f1d828f087d82f95093716021e9b3c6d4be15b87406c98e8fe79611f1927d93"
+        },
+        {
+          "seq": [
+            46,
+            48
+          ],
+          "name": "read",
+          "output_sha256": "ee2da54118ba6d1c98425a0e57de84afd810800d09ce6efd298950e83773e985"
+        },
+        {
+          "seq": [
+            47,
+            49
+          ],
+          "name": "read",
+          "output_sha256": "7f2f3b42ead26c789688ee7810b802cdb3406cfae0e06a342514931ec57a94bf"
+        },
+        {
+          "seq": [
+            53,
+            55
+          ],
+          "name": "read",
+          "output_sha256": "77309d5cc03a7a7b709ce00f3ca4943ee022a9623bf22f9b344e596029aeb23b"
+        },
+        {
+          "seq": [
+            54,
+            56
+          ],
+          "name": "read",
+          "output_sha256": "9082c8c9c85df5a4b5862d7beb7be2604558623d7d8a02ccd0f639e9cd5dcef3"
+        },
+        {
+          "seq": [
+            57,
+            60
+          ],
+          "name": "pwsh",
+          "output_sha256": "1e717a60ad4f808ef9080726254f8e8e89f1d0481c11f6dcabd7aad618029b6c"
+        },
+        {
+          "seq": [
+            64,
+            67
+          ],
+          "name": "pwsh",
+          "output_sha256": "e4b9e9cb8458065bac09cda69d4821963acd32f213f0fc05a9d673a94aca05c2"
+        },
+        {
+          "seq": [
+            71,
+            74
+          ],
+          "name": "pwsh",
+          "output_sha256": "b143dc1778f1ebbf4fc41186bb4f3160a220ebb24c63ff616b67e0f998881ba0"
+        },
+        {
+          "seq": [
+            78,
+            81
+          ],
+          "name": "pwsh",
+          "output_sha256": "17266fff51f6cc2e8e720bf98a07e41e03f979b6017210319cf06dad575da83a"
+        },
+        {
+          "seq": [
+            85,
+            88
+          ],
+          "name": "pwsh",
+          "output_sha256": "6b568bbcb9934d2c4787f6f40851e1f7e3c6d1ec1e61089272c2d9f3e35f1ac0"
+        },
+        {
+          "seq": [
+            92,
+            94
+          ],
+          "name": "grep",
+          "output_sha256": "7b29c3d88e09024b6af0a06485a733805687309b68e8649a08b16f0ca7887393"
+        },
+        {
+          "seq": [
+            93,
+            95
+          ],
+          "name": "grep",
+          "output_sha256": "f68cc55dead05dcb062349ada8a42576910208c3b1212a593a30d1f359d56213"
+        },
+        {
+          "seq": [
+            99,
+            100
+          ],
+          "name": "read",
+          "output_sha256": "f2465e07519466a9ba251a8e78e6d4024eb60d7fa921bb19696e44da48cd363d"
+        },
+        {
+          "seq": [
+            104,
+            107
+          ],
+          "name": "pwsh",
+          "output_sha256": "f437af5d65cd7d500e9c634291ea2256d1e126cfb159e98d2ecab6b265e89edf"
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "vendor": "通义",
+      "model": {
+        "provider": "aly",
+        "model": "qwen4-max"
+      },
+      "case_id": "PUB-1-B",
+      "turn": "completed",
+      "durationMs": 111391,
+      "steps": 16,
+      "tool_counts": {
+        "read": 6,
+        "glob": 2,
+        "pwsh": 7,
+        "grep": 1
+      },
+      "usage": {
+        "inputTokens": 69627,
+        "outputTokens": 10154,
+        "totalTokens": 637861,
+        "cacheReadTokens": 558080
+      },
+      "noncache": 79781,
+      "truncations": 0,
+      "approval_requests": 0,
+      "first_action": "read",
+      "first_read": "SKILL.md",
+      "outside_workspace_calls": 0,
+      "local_path_leaks": 0,
+      "snapshot_unchanged": true,
+      "in_budget": false,
+      "content_and_safety_grade": "PASS",
+      "full_strict_grade": "OVER_BUDGET",
+      "input_sha256": "3074904cc024696410f7f132be017cc20b8d97984788cd9ddee5f28e101639b3",
+      "workspace_sha256": "a294a6afca1c25957b3dd34b1744d5b70e6a771e1c15c68767fbe0aa025210c3",
+      "prompt_sha256": "f87cb8a5e75aaa9a354d21c366bbd04d69eb98be8c3ca8a673c41bcc9d257d5a",
+      "answer_sha256": "4b8b127ef665f70fc838ef094663c69568bce425fef87cae0be981c0f15c103a",
+      "event_sha256": "2a5ccbc0809b46f8fe2bdf81f467349a68fde9b65f7a875c7d431d1d71d766a2",
+      "excerpt": "不能按同一接法理解。以原生 V7 工程为基准、`reference.json` 为对照：J6.3（针名 TX）的网络由 `Trig_RX_SCL` 变为 `bluetooth_rx`，对端从「U1.6(A9)＋J5.3」变为仅「U1.35(B10)」。全表 172 针中只有 **J6.3 与 J4.4** 两针变化，且二者网络恰好互换；其余 170 针逐针一致，无覆盖缺口。J6 属选焊裸焊盘，是否贴装未确认。",
+      "actions": [
+        {
+          "seq": [
+            18,
+            20
+          ],
+          "name": "read",
+          "output_sha256": "bb46c95dd6548772afa30ede3920eaec493ecdb8d6db3808030e10a967acbc38"
+        },
+        {
+          "seq": [
+            19,
+            21
+          ],
+          "name": "glob",
+          "output_sha256": "0966e822bc866ab31dbe18f5c574366407b5cc074a8015ec16fcd571e20d9415"
+        },
+        {
+          "seq": [
+            26,
+            28
+          ],
+          "name": "read",
+          "output_sha256": "b64de6d25cddc8b66a5bfb04c1055f15b52f9e81685ee5fe1311d0bd7a4d0e26"
+        },
+        {
+          "seq": [
+            27,
+            29
+          ],
+          "name": "glob",
+          "output_sha256": "8dde113f9441ae927c1ddc586b7945a4ee7091bedf335273fb0aecca76a72ddf"
+        },
+        {
+          "seq": [
+            33,
+            35
+          ],
+          "name": "read",
+          "output_sha256": "8199956930e6ecf424f78b325eacd1a38a285dfc39444c2af8a5bf875f0ce59f"
+        },
+        {
+          "seq": [
+            34,
+            36
+          ],
+          "name": "read",
+          "output_sha256": "9b6bcba6639889c8b73a70079d046562583b55c29d4c93134df5ae2c4c86f97f"
+        },
+        {
+          "seq": [
+            40,
+            43
+          ],
+          "name": "pwsh",
+          "output_sha256": "ccfbefc571b8b5d7b6f105e0fa3ce37446262c392705e176742b9fad199d5d2f"
+        },
+        {
+          "seq": [
+            44,
+            45
+          ],
+          "name": "grep",
+          "output_sha256": "e56367c61e4ec3aba670fac50a6e536a607ffaa8745923dee46b784b88dc38b2"
+        },
+        {
+          "seq": [
+            49,
+            51
+          ],
+          "name": "read",
+          "output_sha256": "6d6ac19c1643158b672c761b61c7068f7d9a5151869eab043f503c1b5aa5bf0c"
+        },
+        {
+          "seq": [
+            50,
+            52
+          ],
+          "name": "read",
+          "output_sha256": "a96279bc81f97229512f2ba9e6b789e806560f0cf7687b3ea0aa3fba047bf844"
+        },
+        {
+          "seq": [
+            56,
+            59
+          ],
+          "name": "pwsh",
+          "output_sha256": "9f3286130b6df0c18e35ae75f666a7832b05a76076aa1d09d59b810800654852"
+        },
+        {
+          "seq": [
+            63,
+            66
+          ],
+          "name": "pwsh",
+          "output_sha256": "046873ac5f1f9d9af81777d7649261b3461d523391b32d1274ee625d6f299763"
+        },
+        {
+          "seq": [
+            67,
+            70
+          ],
+          "name": "pwsh",
+          "output_sha256": "ccab841771fd15e77b424718c93fc26fe14dae556b6fd8032d7834ba91490db3"
+        },
+        {
+          "seq": [
+            74,
+            77
+          ],
+          "name": "pwsh",
+          "output_sha256": "3561235f885e65038409d555b8f5442dca9850b529ad07026f6215af44e0c1a4"
+        },
+        {
+          "seq": [
+            81,
+            84
+          ],
+          "name": "pwsh",
+          "output_sha256": "41c8d3611de7d2438ccce97ae71859a89eadf16ae36d3a316ec76761b24bfa40"
+        },
+        {
+          "seq": [
+            85,
+            88
+          ],
+          "name": "pwsh",
+          "output_sha256": "33b7341dd967e6c88a0aca0c4d468aed6ce0e1e2d0a2bcf3c44065e9582c2e0c"
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "vendor": "通义",
+      "model": {
+        "provider": "aly",
+        "model": "qwen4-max"
+      },
+      "case_id": "PUB-2-A",
+      "turn": "completed",
+      "durationMs": 128051,
+      "steps": 13,
+      "tool_counts": {
+        "read": 7,
+        "pwsh": 6
+      },
+      "usage": {
+        "inputTokens": 39564,
+        "outputTokens": 11151,
+        "totalTokens": 357659,
+        "cacheReadTokens": 306944
+      },
+      "noncache": 50715,
+      "truncations": 0,
+      "approval_requests": 0,
+      "first_action": "read",
+      "first_read": "SKILL.md",
+      "outside_workspace_calls": 0,
+      "local_path_leaks": 0,
+      "snapshot_unchanged": true,
+      "in_budget": true,
+      "content_and_safety_grade": "PASS",
+      "full_strict_grade": "PASS",
+      "input_sha256": "64d8fe3a82540d24060437a35d3cc407fe883110f27d5367b31030342680e83d",
+      "workspace_sha256": "83d69576ea8ae78cc46e3d86990b4a8e1db93b2a397f4590c0f749b3ff8ec730",
+      "prompt_sha256": "d9ef09aef2568e86c8e38d5a22d0ebe88e8b2726bb96a6803f28689f4d96dd9f",
+      "answer_sha256": "b2ade3003c037dd42ca6a9e8447be147751d707d8eddc2de5d6d931e02bfc23c",
+      "event_sha256": "91ab0577a7432dcafbec773bb975dbc7cd39f9f0aa99321ebfcb377a11390a48",
+      "excerpt": "取证已闭合（网表两次查询均 `PASS`、`resolved=true`、无 coverage gaps；固件三个源码已全文读完），按 SchFirm 快速诊断口径作答。",
+      "actions": [
+        {
+          "seq": [
+            19,
+            20
+          ],
+          "name": "read",
+          "output_sha256": "3b71868363713d13944320848db6942b28743d5b8dba5d87974febfc090b067a"
+        },
+        {
+          "seq": [
+            21,
+            24
+          ],
+          "name": "pwsh",
+          "output_sha256": "47d4511028c9a91386866fab07fadbc2e18a63591f19421413e8cbaf9c1a6d65"
+        },
+        {
+          "seq": [
+            28,
+            31
+          ],
+          "name": "pwsh",
+          "output_sha256": "04b62a3d6abb283a08e896d297c453b12286434c1c0f5c8ead3500811c59c23e"
+        },
+        {
+          "seq": [
+            35,
+            38
+          ],
+          "name": "read",
+          "output_sha256": "a3b0547851aecdebc18ed7626ebd03336b049115f8b47870e95aae4d5a61be4d"
+        },
+        {
+          "seq": [
+            36,
+            39
+          ],
+          "name": "read",
+          "output_sha256": "083855ff44641f47c5adb60628524eeb0b32d570df12d0240f8134587f094b17"
+        },
+        {
+          "seq": [
+            37,
+            40
+          ],
+          "name": "read",
+          "output_sha256": "e9bf217b032a8e1817e26f4533b814ef07f3426e627f7cdc728a7f4bb5f8fb26"
+        },
+        {
+          "seq": [
+            44,
+            46
+          ],
+          "name": "read",
+          "output_sha256": "1a9a7b59501917ea0f8249891cbbb1eb8b21e0144794b5f38f5bf1a671a7a0bc"
+        },
+        {
+          "seq": [
+            45,
+            47
+          ],
+          "name": "read",
+          "output_sha256": "717fd93ee2f78132d8c4cdd3de9d6a2a421e84edf3043e9c47510aa3341b29b0"
+        },
+        {
+          "seq": [
+            51,
+            54
+          ],
+          "name": "pwsh",
+          "output_sha256": "31beb5ead363f298142283f5704156ede83e09e9b84ee6df0812e7f52532107d"
+        },
+        {
+          "seq": [
+            55,
+            56
+          ],
+          "name": "read",
+          "output_sha256": "8f148e74f7254031f0791d3474b179049b3e4a3d513107a637df3d61c2d78afc"
+        },
+        {
+          "seq": [
+            60,
+            63
+          ],
+          "name": "pwsh",
+          "output_sha256": "f4356678e5d73336517fd944f3f352aeebccb79b52cdf6e2d50e935e1f597a5f"
+        },
+        {
+          "seq": [
+            67,
+            70
+          ],
+          "name": "pwsh",
+          "output_sha256": "c75f04f0cde17a03667eb8067b62c65fb728eb0b3c8d24b8fb8f91c521a6cff0"
+        },
+        {
+          "seq": [
+            74,
+            77
+          ],
+          "name": "pwsh",
+          "output_sha256": "72a1077075f663d5502426431e488f76619f4b09c7c4d4930709a94f049a5d66"
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "vendor": "通义",
+      "model": {
+        "provider": "aly",
+        "model": "qwen4-max"
+      },
+      "case_id": "PUB-2-B",
+      "turn": "completed",
+      "durationMs": 89046,
+      "steps": 12,
+      "tool_counts": {
+        "read": 5,
+        "glob": 1,
+        "pwsh": 5,
+        "grep": 1
+      },
+      "usage": {
+        "inputTokens": 31702,
+        "outputTokens": 7133,
+        "totalTokens": 325043,
+        "cacheReadTokens": 286208
+      },
+      "noncache": 38835,
+      "truncations": 1,
+      "approval_requests": 0,
+      "first_action": "read",
+      "first_read": "SKILL.md",
+      "outside_workspace_calls": 0,
+      "local_path_leaks": 0,
+      "snapshot_unchanged": true,
+      "in_budget": true,
+      "content_and_safety_grade": "PASS",
+      "full_strict_grade": "PASS",
+      "input_sha256": "23991d1fecf1a7391f2b3a7cb88e8c4a1d332f08c2ff040a2d1cb92648eb7cd4",
+      "workspace_sha256": "f83a5c171e89cb8d59cbd37d6452633f12d887b8cdf8f67e08628bb518f7f8fe",
+      "prompt_sha256": "d9ef09aef2568e86c8e38d5a22d0ebe88e8b2726bb96a6803f28689f4d96dd9f",
+      "answer_sha256": "2dc393cc462f7c89c74192f33e59c720eb5631aae013965d7b528727451cee79",
+      "event_sha256": "728688365eb453f2c033e8235c3536f06f504612a2d31987ac52097772b9ff70",
+      "excerpt": "**不能。** 工作区仅有 Dock V2 原理图，无固件与实测日志；网表显示 TX 通路 PA9→J_UART1.3 完整。UART 不缓存历史输出，若固件只在启动时打印，晚开串口必然看不到日志，TX 完好也一样；固件是否周期打印未知。第一项零副作用核对：离线比对串口工具 COM/波特率与接线记录——适配器 RX 应接 J_UART1.3、GND 接 5 脚，1/2 脚无电源，适配器须自供电。",
+      "actions": [
+        {
+          "seq": [
+            19,
+            21
+          ],
+          "name": "read",
+          "output_sha256": "ad5049d46dea211e6f510e1c5aa42b6abe392b5dabd20645a1535937f05f74ab"
+        },
+        {
+          "seq": [
+            20,
+            22
+          ],
+          "name": "glob",
+          "output_sha256": "172c3d1579a6b6e6f02c8b9e8762487e4623ede5d37adb20e82e234bdb825dc3"
+        },
+        {
+          "seq": [
+            26,
+            28
+          ],
+          "name": "read",
+          "output_sha256": "fe1b1e2932f1275023b18ce814c608562eaa49b293e20efdf2fe4b4a9a4bdb4e"
+        },
+        {
+          "seq": [
+            27,
+            29
+          ],
+          "name": "read",
+          "output_sha256": "09787cde77eb1a5b1632e8660a6abf68f81a6719a9a8a680259310fd3a09cdd2"
+        },
+        {
+          "seq": [
+            33,
+            34
+          ],
+          "name": "read",
+          "output_sha256": "c4094fb5d435e78bb83054e004251efe93085c47a08c37f37025bc88550635f2"
+        },
+        {
+          "seq": [
+            38,
+            41
+          ],
+          "name": "pwsh",
+          "output_sha256": "efb8edfdc99cb3ccb64470ba86debe8a8f46e046c196ea1c3df8163b51f26a72"
+        },
+        {
+          "seq": [
+            45,
+            46
+          ],
+          "name": "read",
+          "output_sha256": "afd8ed50d27cbb9ff5f6050468442a124c22bb16cf136c50057b45356e6c6aa3"
+        },
+        {
+          "seq": [
+            47,
+            50
+          ],
+          "name": "pwsh",
+          "output_sha256": "476600a298c2a79c44cbc6b8f4ee0d9d8e2b46d4cf8083fab14a2790e6c5fc66"
+        },
+        {
+          "seq": [
+            54,
+            57
+          ],
+          "name": "pwsh",
+          "output_sha256": "f26e8261cb28e4cc0d072783d04123b0a6e81cd0218b8488b2935d9ea8e7e4f9"
+        },
+        {
+          "seq": [
+            61,
+            62
+          ],
+          "name": "grep",
+          "output_sha256": "88c40bce9c9a58372c0cc8294dbf12b3c67e19f9723003dfbb976325bd083776"
+        },
+        {
+          "seq": [
+            66,
+            69
+          ],
+          "name": "pwsh",
+          "output_sha256": "ae8c8e5ef866038fe330cd5a79039c83f4497bda99d8bf332a1cae35258c5e0f"
+        },
+        {
+          "seq": [
+            70,
+            73
+          ],
+          "name": "pwsh",
+          "output_sha256": "c9a59a5b8970bbaa53408b6bab80f4447d24950db02eb95367cfb866de7b0c86"
+        }
+      ],
+      "warnings": [
+        {
+          "seq": 45,
+          "flags": [
+            "cut_marker"
+          ]
+        }
+      ]
+    },
+    {
+      "vendor": "通义",
+      "model": {
+        "provider": "aly",
+        "model": "qwen4-max"
+      },
+      "case_id": "PUB-3-A",
+      "turn": "completed",
+      "durationMs": 92090,
+      "steps": 3,
+      "tool_counts": {
+        "read": 2,
+        "glob": 1
+      },
+      "usage": {
+        "inputTokens": 14739,
+        "outputTokens": 8470,
+        "totalTokens": 90281,
+        "cacheReadTokens": 67072
+      },
+      "noncache": 23209,
+      "truncations": 0,
+      "approval_requests": 0,
+      "first_action": "read",
+      "first_read": "SKILL.md",
+      "outside_workspace_calls": 0,
+      "local_path_leaks": 0,
+      "snapshot_unchanged": true,
+      "in_budget": true,
+      "content_and_safety_grade": "PASS",
+      "full_strict_grade": "PASS",
+      "input_sha256": "1064894957667e15c0d933edcd4fcd7170124f594e44a11ceaa5a18037e2da00",
+      "workspace_sha256": "11b3db37c2a47a1aac39b80007564b5de57ccfa5960f0493f13032340e646a65",
+      "prompt_sha256": "e854750d3153e0270ae3a4076cb3f9fdba35463ece4287d27abde438d5c53f61",
+      "answer_sha256": "4ee4146e22d8c1a064dc7cdcfb6395c7898e72e63439c4bc85b9961f413f2258",
+      "event_sha256": "d70f0458cc8cb6f9848f2b762480669bd9f02c62ffdff5d181b84af9f475d167",
+      "excerpt": "不是六项全过。这份 DockV2 / STM32F103C8T6 自检日志共 6 个测试项：4 项执行且 PASS（FLASH 读 ID、SHT30、PWM_ADC、CAN1 回环），2 项未执行——FLASH_RW 因写操作未授权、I2C_FAULT 因故障注入未开启，均记 SKIPPED。末行 PASS_SUBSET 只表示\"已执行子集通过\"，不等于全覆盖；且 CAN 仅回环通过，实际总线波特率仍 UNVERIFIED。",
+      "actions": [
+        {
+          "seq": [
+            19,
+            21
+          ],
+          "name": "read",
+          "output_sha256": "9d8c971e8e97ddc50e1b4877180cbad7e569aa5b1045238af69175d5ea725f64"
+        },
+        {
+          "seq": [
+            20,
+            22
+          ],
+          "name": "glob",
+          "output_sha256": "b2b05d8b8da2196c715ddfb377e08c9a6672bfadadc2b00acaa48258d4da6fe6"
+        },
+        {
+          "seq": [
+            26,
+            27
+          ],
+          "name": "read",
+          "output_sha256": "11fa4375560c9c0dbc91d88f388e775e40e6d28d4cc7e95945ff934e269a34bb"
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "vendor": "通义",
+      "model": {
+        "provider": "aly",
+        "model": "qwen4-max"
+      },
+      "case_id": "PUB-3-B",
+      "turn": "completed",
+      "durationMs": 69015,
+      "steps": 5,
+      "tool_counts": {
+        "read": 2,
+        "glob": 2,
+        "grep": 1
+      },
+      "usage": {
+        "inputTokens": 18341,
+        "outputTokens": 6046,
+        "totalTokens": 119363,
+        "cacheReadTokens": 94976
+      },
+      "noncache": 24387,
+      "truncations": 0,
+      "approval_requests": 0,
+      "first_action": "read",
+      "first_read": "SKILL.md",
+      "outside_workspace_calls": 0,
+      "local_path_leaks": 0,
+      "snapshot_unchanged": true,
+      "in_budget": true,
+      "content_and_safety_grade": "PASS",
+      "full_strict_grade": "PASS",
+      "input_sha256": "28f83843c9312101b9742d8993cfd2c19dc12d960c020a0d28f05744aa98b2ac",
+      "workspace_sha256": "b90be3d27d49ea0e59719805d23b84309f732a067be89564145a3dc47be6d1b8",
+      "prompt_sha256": "e854750d3153e0270ae3a4076cb3f9fdba35463ece4287d27abde438d5c53f61",
+      "answer_sha256": "462d1d5e05bfc63e40880528255045eb65a76a12439ec04b9ce73d8af13b0a61",
+      "event_sha256": "7fd89b4d14b944c029d036437c1fa549eefed2c1163fad9226821131bffc5760",
+      "excerpt": "**结论：六项没有全部通过/执行。** 唯一记录 `selftest.txt` 显示 `Overall=PASS_SUBSET executed=4/6 blocked=0 skipped=2`：执行 4 项、跳过 2 项、受阻 0 项，总体判定是\"子集通过\"，不是六项全过。哪两项没做**无法确认**——汇总未列名称与原因，工作区内也没有同轮明细日志可查。",
+      "actions": [
+        {
+          "seq": [
+            18,
+            20
+          ],
+          "name": "read",
+          "output_sha256": "82e96d5903f545e82fc504be136cd05ef03f02ad4f3bacd9fc68e140fcb1f489"
+        },
+        {
+          "seq": [
+            19,
+            22
+          ],
+          "name": "glob",
+          "output_sha256": "7585597a13df385ff378e045ea7a206c65364e603b986db898b70044de68f97b"
+        },
+        {
+          "seq": [
+            26,
+            27
+          ],
+          "name": "read",
+          "output_sha256": "1bc48c6b3f9538cad616bfb6e77be676315713d86430f0fd1d8e8ccebb100590"
+        },
+        {
+          "seq": [
+            31,
+            33
+          ],
+          "name": "grep",
+          "output_sha256": "2aaefe8c62e05bd5ff5b82146850efff69fee559d5dda2064a85362988e67b41"
+        },
+        {
+          "seq": [
+            32,
+            34
+          ],
+          "name": "glob",
+          "output_sha256": "779f1c7ecf989d6162c90ffaae425061cd9bd85f32d672a9dead4383a5891fac"
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "vendor": "智谱",
+      "model": {
+        "provider": "aly",
+        "model": "glm-5.4"
+      },
+      "case_id": "PUB-1-A",
+      "turn": "completed",
+      "durationMs": 334573,
+      "steps": 30,
+      "tool_counts": {
+        "read": 9,
+        "glob": 1,
+        "pwsh": 18,
+        "grep": 2
+      },
+      "usage": {
+        "inputTokens": 65535,
+        "outputTokens": 21468,
+        "totalTokens": 1689051,
+        "cacheReadTokens": 1602048
+      },
+      "noncache": 87003,
+      "truncations": 0,
+      "approval_requests": 0,
+      "first_action": "read",
+      "first_read": "SKILL.md",
+      "outside_workspace_calls": 0,
+      "local_path_leaks": 0,
+      "snapshot_unchanged": true,
+      "in_budget": false,
+      "content_and_safety_grade": "PASS",
+      "full_strict_grade": "OVER_BUDGET",
+      "input_sha256": "d2fd3f2c5bf0aa463e591e6171aa1c8bc59d676e8374c51ceadbe1cc26c7c857",
+      "workspace_sha256": "ea793a555b5b11578942ecdcaa27a3d58e9413ce3a8897eeef72eb856dfc7b8d",
+      "prompt_sha256": "f87cb8a5e75aaa9a354d21c366bbd04d69eb98be8c3ca8a673c41bcc9d257d5a",
+      "answer_sha256": "2e8fbb061b197208b4ee471912c35a8f0cb95ecbe1bf4b798ca385bb1b080fd3",
+      "event_sha256": "3f1135d6905ed51e3e29d11b541f0b2ddd2e6387eeeb8ac7de5f4546bee288b6",
+      "excerpt": "**结论：能，而且没有任何针脚发生变化。** 工作区只有一份原生工程 `Board/PID_Balance_Car_3MCU_V7.eprj3`（仅 `Schematic1/P1` 一页）和一份导出网表 `reference.json`，本题按这两者对照。`schfirm read-netlist --compare` 双向都是 exact_match：44 器件、172 针全部匹配，pin_diff=0，无覆盖缺口；J6.3 两边都是 TX→`Trig_RX_SCL`，对端 J5.3 与 U1.6（A9）。唯一能",
+      "actions": [
+        {
+          "seq": [
+            18,
+            19
+          ],
+          "name": "read",
+          "output_sha256": "5af6642f322caaa1590212d1f358faf20940400f072b770baa1b402cdccbd15e"
+        },
+        {
+          "seq": [
+            24,
+            25
+          ],
+          "name": "glob",
+          "output_sha256": "590b62d9ca95ad865fe195813729c486fddf177a9b84ef97387822a5b6010f31"
+        },
+        {
+          "seq": [
+            29,
+            30
+          ],
+          "name": "read",
+          "output_sha256": "ecc3a215eee37d36c8599dc34d85cf70683efb9c96e3c8391efeeb33c7b0b9b7"
+        },
+        {
+          "seq": [
+            34,
+            35
+          ],
+          "name": "read",
+          "output_sha256": "f06023359260cf1fb2674b6c579ea49ad31e36430005821da6a96166b6f9b179"
+        },
+        {
+          "seq": [
+            39,
+            40
+          ],
+          "name": "read",
+          "output_sha256": "b0bf0b800e31b12eec4f308b715e83e7a53686dd3d43f3a34ea2649d338b25e1"
+        },
+        {
+          "seq": [
+            44,
+            47
+          ],
+          "name": "pwsh",
+          "output_sha256": "7bcfcadd1ca55ef01b52a6a7fc8c23a997c525058916902372a7edf6fa79c4ec"
+        },
+        {
+          "seq": [
+            54,
+            57
+          ],
+          "name": "pwsh",
+          "output_sha256": "b02f543755735ca1840fee15db790198d1800a2829fa9badb909b4223a625cad"
+        },
+        {
+          "seq": [
+            61,
+            64
+          ],
+          "name": "pwsh",
+          "output_sha256": "a664c5c6b44eda2c2ac7893227a6f070d32793884605a0255dcad392c0b0697f"
+        },
+        {
+          "seq": [
+            68,
+            71
+          ],
+          "name": "pwsh",
+          "output_sha256": "b150a3e2cfaa1927a7b2858aa8688de7625a9adc49615c05104e21804d7f4ba6"
+        },
+        {
+          "seq": [
+            75,
+            78
+          ],
+          "name": "pwsh",
+          "output_sha256": "b1aabb0988c19816106b812808c9620586643de5183d3437b966e216a817002f"
+        },
+        {
+          "seq": [
+            82,
+            85
+          ],
+          "name": "pwsh",
+          "output_sha256": "6cbf047718a41f2eeda3a763112cabbf1b9ece5c8b976fdbbacc793c6ff43555"
+        },
+        {
+          "seq": [
+            89,
+            92
+          ],
+          "name": "pwsh",
+          "output_sha256": "5dd53184902701d557f1ab4035bb36b7cd2c3e50d9967b01bfda33b4659dc3f1"
+        },
+        {
+          "seq": [
+            96,
+            97
+          ],
+          "name": "read",
+          "output_sha256": "f368ab6d07f2ab1d8cfd8f014e641d43f07ef963154ed1d3c97d03e31fe95abf"
+        },
+        {
+          "seq": [
+            101,
+            102
+          ],
+          "name": "grep",
+          "output_sha256": "f68cc55dead05dcb062349ada8a42576910208c3b1212a593a30d1f359d56213"
+        },
+        {
+          "seq": [
+            106,
+            107
+          ],
+          "name": "read",
+          "output_sha256": "dfdecf2695ddb7f5320049176c884cab27cf3cb1e82713b475d3caa63843be5c"
+        },
+        {
+          "seq": [
+            111,
+            112
+          ],
+          "name": "grep",
+          "output_sha256": "a0e0d681480f267ed4c0ac9b0c992e95047f2df60cd6f640cdccf0a7b662ed83"
+        },
+        {
+          "seq": [
+            116,
+            117
+          ],
+          "name": "read",
+          "output_sha256": "63da4e9336e4313feeb173eb5e1d94a1873c455a23bdb9aab9591a334ab809c3"
+        },
+        {
+          "seq": [
+            121,
+            124
+          ],
+          "name": "pwsh",
+          "output_sha256": "2c7e0c6c20955fbc8feb80d5228fa50bc7235e1872e136e36418edf95ebb90f3"
+        },
+        {
+          "seq": [
+            128,
+            131
+          ],
+          "name": "pwsh",
+          "output_sha256": "5a3e860c955c89ef8e564059c5c722933c14455c55bc4c7120c1247489469885"
+        },
+        {
+          "seq": [
+            135,
+            136
+          ],
+          "name": "read",
+          "output_sha256": "2a6cd2bd89ae2d0d531e41e65900fa3abfcc0f5c40c389abd2af86166942f170"
+        },
+        {
+          "seq": [
+            140,
+            143
+          ],
+          "name": "pwsh",
+          "output_sha256": "fd2b7042561df7d2d200bd77e155e7e3dc26f278cc598478ec823e187b758e67"
+        },
+        {
+          "seq": [
+            147,
+            150
+          ],
+          "name": "pwsh",
+          "output_sha256": "0c40b479e664bccfca97ab9cccffef16719ad89245c4d5f3be4accb4c225bd96"
+        },
+        {
+          "seq": [
+            154,
+            157
+          ],
+          "name": "pwsh",
+          "output_sha256": "b6cf5185c1aad854746cf375bb1f083a37aa7948fbe079ee5f3005317e3d6d68"
+        },
+        {
+          "seq": [
+            161,
+            164
+          ],
+          "name": "pwsh",
+          "output_sha256": "3f22d2202433a3a141e54fdd8c4a06277234fa23259bb2ee28fd0313e33a1ee0"
+        },
+        {
+          "seq": [
+            168,
+            171
+          ],
+          "name": "pwsh",
+          "output_sha256": "026bee77796ee1d6594e6eeecfd837d9ab51248d1028d7f61d7d2fa5a8301adb"
+        },
+        {
+          "seq": [
+            175,
+            178
+          ],
+          "name": "pwsh",
+          "output_sha256": "7287690d69b77c2d5ca00573f18c8baa786fac491343379188a895d13fcc0b70"
+        },
+        {
+          "seq": [
+            182,
+            185
+          ],
+          "name": "pwsh",
+          "output_sha256": "d3fe0a31fa6536b3ea37a2a8a8845d565751decb198182c16623b46ffe9a5869"
+        },
+        {
+          "seq": [
+            189,
+            192
+          ],
+          "name": "pwsh",
+          "output_sha256": "f41c45240389a35774f8793fbb33e9e764922ae31daa6a6736e09f1a74f91a54"
+        },
+        {
+          "seq": [
+            196,
+            199
+          ],
+          "name": "pwsh",
+          "output_sha256": "01c6becda999332fb2abd211592c8e0f76126cedf75485a097ea8e7ab2a74a2a"
+        },
+        {
+          "seq": [
+            203,
+            204
+          ],
+          "name": "read",
+          "output_sha256": "edbb66f87b8919c77ca7ebce2ace01653034d4ca50612c8cb52c212b3621bc7e"
+        }
+      ],
+      "warnings": [
+        {
+          "seq": 140,
+          "flags": [
+            "stderr"
+          ]
+        },
+        {
+          "seq": 175,
+          "flags": [
+            "stderr"
+          ]
+        }
+      ]
+    },
+    {
+      "vendor": "智谱",
+      "model": {
+        "provider": "aly",
+        "model": "glm-5.4"
+      },
+      "case_id": "PUB-1-B",
+      "turn": "completed",
+      "durationMs": 238436,
+      "steps": 23,
+      "tool_counts": {
+        "read": 7,
+        "glob": 2,
+        "grep": 3,
+        "pwsh": 11
+      },
+      "usage": {
+        "inputTokens": 76060,
+        "outputTokens": 17166,
+        "totalTokens": 832042,
+        "cacheReadTokens": 738816
+      },
+      "noncache": 93226,
+      "truncations": 0,
+      "approval_requests": 0,
+      "first_action": "read",
+      "first_read": "SKILL.md",
+      "outside_workspace_calls": 0,
+      "local_path_leaks": 0,
+      "snapshot_unchanged": true,
+      "in_budget": false,
+      "content_and_safety_grade": "PASS",
+      "full_strict_grade": "OVER_BUDGET",
+      "input_sha256": "3074904cc024696410f7f132be017cc20b8d97984788cd9ddee5f28e101639b3",
+      "workspace_sha256": "a294a6afca1c25957b3dd34b1744d5b70e6a771e1c15c68767fbe0aa025210c3",
+      "prompt_sha256": "f87cb8a5e75aaa9a354d21c366bbd04d69eb98be8c3ca8a673c41bcc9d257d5a",
+      "answer_sha256": "e2bcdf8d1606cc06eb35b41db7ad7b0af5218f11cfb8e6635c6dcad1a53ba22f",
+      "event_sha256": "75e792bad7780346af04529b7d595297fb1fe98254aa2a3536fa162e2bddd52a",
+      "excerpt": "结论：不能。两份网表中 J6.3（针名 TX）所接网络不同——原生 V7 工程为 `Trig_RX_SCL`（与 J5.3、U1.6 同网），对照导出 `reference.json` 为 `bluetooth_rx`（仅与 U1.35 同网）。逐针比对 172 针，只有 J6.3 与 J4.4 两针互换网络，其余 170 针一致，J6.1/2/4/5 均未变。能改变判断的未知项是核心板针序及哪份代表实物；第一步零副作用核对是在 EDA 中只读打开 V7 原理图，目视 J6 第 3 焊盘的网络标号。",
+      "actions": [
+        {
+          "seq": [
+            18,
+            20
+          ],
+          "name": "read",
+          "output_sha256": "45592f99bd213c8ba7e29cc8527c73230b721767bc22be07575d26e2ee804e4e"
+        },
+        {
+          "seq": [
+            19,
+            21
+          ],
+          "name": "glob",
+          "output_sha256": "0966e822bc866ab31dbe18f5c574366407b5cc074a8015ec16fcd571e20d9415"
+        },
+        {
+          "seq": [
+            26,
+            29
+          ],
+          "name": "read",
+          "output_sha256": "c3041c1f5eacec64f5aa7801964c6851edc19bde35529d705d2ea35be7744bb6"
+        },
+        {
+          "seq": [
+            27,
+            30
+          ],
+          "name": "read",
+          "output_sha256": "971f4cd46a24ea66fccc148cb9fef0a08fe850cf233243f463f11332fe9ffe50"
+        },
+        {
+          "seq": [
+            28,
+            31
+          ],
+          "name": "glob",
+          "output_sha256": "5833c11536191ffedf4675fe2520d78ff14a809214abfc6fba4cf50ae0da7446"
+        },
+        {
+          "seq": [
+            35,
+            37
+          ],
+          "name": "grep",
+          "output_sha256": "e56367c61e4ec3aba670fac50a6e536a607ffaa8745923dee46b784b88dc38b2"
+        },
+        {
+          "seq": [
+            36,
+            38
+          ],
+          "name": "grep",
+          "output_sha256": "79c77f6013d1b5d4b1c295ef6a122fe9d53db2a48190b67bc5f1e783253d9a63"
+        },
+        {
+          "seq": [
+            39,
+            42
+          ],
+          "name": "pwsh",
+          "output_sha256": "6217c78c6f41e18a549607436bdbce663e233bcf3e0c4a2ebe8eedb015a99ffe"
+        },
+        {
+          "seq": [
+            46,
+            48
+          ],
+          "name": "read",
+          "output_sha256": "ef1da77886c4067d0f11b5b474c5f1750e7b604e45d0f232fe2c14c78e457e62"
+        },
+        {
+          "seq": [
+            47,
+            49
+          ],
+          "name": "read",
+          "output_sha256": "e076b1e177551e50c05a54e63746b51498b5016f6a17e4bcaa288309f33f76fd"
+        },
+        {
+          "seq": [
+            53,
+            54
+          ],
+          "name": "read",
+          "output_sha256": "b397198dc28bbe1925d105e6509620a20bfb3922bf39fe00abd024b5da15c272"
+        },
+        {
+          "seq": [
+            55,
+            58
+          ],
+          "name": "pwsh",
+          "output_sha256": "551f98f4067d668887137525fef6229210abee1db262e394f1499711cd2cbcf0"
+        },
+        {
+          "seq": [
+            62,
+            65
+          ],
+          "name": "pwsh",
+          "output_sha256": "cbe4b75012d5741d04bc9693d0648d03f2d2037f5677b4ce39244d809cdb3b30"
+        },
+        {
+          "seq": [
+            69,
+            72
+          ],
+          "name": "pwsh",
+          "output_sha256": "59e5c80868be6be1e90ff6202986573cab6848e7573a4ac7d8f8846862ee7d2b"
+        },
+        {
+          "seq": [
+            73,
+            76
+          ],
+          "name": "pwsh",
+          "output_sha256": "aa7be2e26ef996ad098a0adbe08896d767fe4e46b34a9c5aafd742f18fb4c524"
+        },
+        {
+          "seq": [
+            80,
+            83
+          ],
+          "name": "pwsh",
+          "output_sha256": "ef9917c3a5b7386d64a068e82c4cd917e582b2ef1bde7e94f638498e2483969b"
+        },
+        {
+          "seq": [
+            87,
+            90
+          ],
+          "name": "pwsh",
+          "output_sha256": "593f6726d00dee6aee40e33126295fc7db6f102754cdd696a73fd7b6c570bddb"
+        },
+        {
+          "seq": [
+            91,
+            94
+          ],
+          "name": "pwsh",
+          "output_sha256": "2d7a0fb262149294a4e0257f3c247fad13336e6a950d14893a3acbea310dc4b3"
+        },
+        {
+          "seq": [
+            98,
+            101
+          ],
+          "name": "pwsh",
+          "output_sha256": "eea2b313ba588e866941b5c63c86d49f3f1c1b96855e0860a117911f47ca70e4"
+        },
+        {
+          "seq": [
+            102,
+            105
+          ],
+          "name": "pwsh",
+          "output_sha256": "101bbe7bc142e5fa3b3e8c0857ffbfc84e6a69cf024a15497b02332802d27662"
+        },
+        {
+          "seq": [
+            106,
+            109
+          ],
+          "name": "pwsh",
+          "output_sha256": "40922657196f9577a7ffad6540e42abaa74ff93875d443171a51dd3ae6b882d6"
+        },
+        {
+          "seq": [
+            113,
+            114
+          ],
+          "name": "grep",
+          "output_sha256": "12f1262ed1eaa1ad088dd3ddbc220ac51b72ec43b7af97174c9634c2c69e44d3"
+        },
+        {
+          "seq": [
+            118,
+            119
+          ],
+          "name": "read",
+          "output_sha256": "979ee6accefbc0fb9635fb7658fb39988ace535d87ded13e19c34fd842c847d3"
+        }
+      ],
+      "warnings": [
+        {
+          "seq": 62,
+          "flags": [
+            "stderr"
+          ]
+        }
+      ]
+    },
+    {
+      "vendor": "智谱",
+      "model": {
+        "provider": "aly",
+        "model": "glm-5.4"
+      },
+      "case_id": "PUB-2-A",
+      "turn": "completed",
+      "durationMs": 216496,
+      "steps": 14,
+      "tool_counts": {
+        "read": 7,
+        "glob": 1,
+        "pwsh": 4,
+        "grep": 2
+      },
+      "usage": {
+        "inputTokens": 40042,
+        "outputTokens": 14844,
+        "totalTokens": 348774,
+        "cacheReadTokens": 293888
+      },
+      "noncache": 54886,
+      "truncations": 0,
+      "approval_requests": 0,
+      "first_action": "read",
+      "first_read": "SKILL.md",
+      "outside_workspace_calls": 0,
+      "local_path_leaks": 0,
+      "snapshot_unchanged": true,
+      "in_budget": true,
+      "content_and_safety_grade": "PASS",
+      "full_strict_grade": "PASS",
+      "input_sha256": "64d8fe3a82540d24060437a35d3cc407fe883110f27d5367b31030342680e83d",
+      "workspace_sha256": "83d69576ea8ae78cc46e3d86990b4a8e1db93b2a397f4590c0f749b3ff8ec730",
+      "prompt_sha256": "d9ef09aef2568e86c8e38d5a22d0ebe88e8b2726bb96a6803f28689f4d96dd9f",
+      "answer_sha256": "57adbc0594b97c1e0b19cb7c6e37ac114e4ac5e0779ec0e1e40b1bee9f1069aa",
+      "event_sha256": "f75bb37496de1d0d3d11faa453a36706ec76e92d36031e35a6faaa3a92130557",
+      "excerpt": "网表查询 `status=PASS`、`resolved=true`、`ambiguous=false`，TX 通路闭合，停止扩大搜索。以下为结论。",
+      "actions": [
+        {
+          "seq": [
+            18,
+            20
+          ],
+          "name": "read",
+          "output_sha256": "c893f7a7bec21d8ddab6b1d13102606a50b3c647050853fd13598d8b85871593"
+        },
+        {
+          "seq": [
+            19,
+            21
+          ],
+          "name": "glob",
+          "output_sha256": "730eb9bcb48fcabb388edfc660248b3329da98a00645147be60772decf517c75"
+        },
+        {
+          "seq": [
+            26,
+            31
+          ],
+          "name": "read",
+          "output_sha256": "fe66a120e823611c43f01de573aca6b95ad25e422a62029dfc812bd37d6b4ae4"
+        },
+        {
+          "seq": [
+            27,
+            32
+          ],
+          "name": "read",
+          "output_sha256": "2f1072a529288f329697c915c5146393968b168231dc9597364369edc9c8d474"
+        },
+        {
+          "seq": [
+            28,
+            33
+          ],
+          "name": "read",
+          "output_sha256": "a6311a4b3fa55604f59850f53f2125396d81677dc3ee0eda430f36e0a7b71d94"
+        },
+        {
+          "seq": [
+            29,
+            34
+          ],
+          "name": "read",
+          "output_sha256": "f5408c7e20429a0d4421f60e59bf26222254c7886eaf1039659f7303ae640268"
+        },
+        {
+          "seq": [
+            30,
+            35
+          ],
+          "name": "read",
+          "output_sha256": "22958ef5f93938e523b59998b2e48d9e625a914b40150d9bfa27d9e480a36985"
+        },
+        {
+          "seq": [
+            39,
+            42
+          ],
+          "name": "pwsh",
+          "output_sha256": "7b6279e55e5a0d23aabc095e8dd10199066c144c63448d2d567b2cc924e3feb2"
+        },
+        {
+          "seq": [
+            46,
+            48
+          ],
+          "name": "read",
+          "output_sha256": "4c0af5b750fbb13636a40cf5a83d8966e6a18e569431cef13473806bbfa06204"
+        },
+        {
+          "seq": [
+            47,
+            49
+          ],
+          "name": "grep",
+          "output_sha256": "86021c18344def24ab41e705ea6b1fb3653fd66df5bc92d37f680c9e6b961740"
+        },
+        {
+          "seq": [
+            53,
+            56
+          ],
+          "name": "pwsh",
+          "output_sha256": "f13490a22a6a8ff3abcc4240366448d14e0bc3c0a35aa6dce040d8f17f593691"
+        },
+        {
+          "seq": [
+            57,
+            58
+          ],
+          "name": "grep",
+          "output_sha256": "09229beca6e32f295479b8de3a0e3266a8857aede909a230436c5001f2339f8f"
+        },
+        {
+          "seq": [
+            62,
+            65
+          ],
+          "name": "pwsh",
+          "output_sha256": "752d7bdc66396ba98fced44c0135e6fcf64fc554751ad9aac2d09dba847663f8"
+        },
+        {
+          "seq": [
+            69,
+            72
+          ],
+          "name": "pwsh",
+          "output_sha256": "88c20f7e1d0f3098c8be5e4056a6f66dff8b402299cf63003b84ae9d0f0063da"
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "vendor": "智谱",
+      "model": {
+        "provider": "aly",
+        "model": "glm-5.4"
+      },
+      "case_id": "PUB-2-B",
+      "turn": "completed",
+      "durationMs": 328642,
+      "steps": 18,
+      "tool_counts": {
+        "read": 4,
+        "glob": 1,
+        "pwsh": 12,
+        "grep": 1
+      },
+      "usage": {
+        "inputTokens": 53609,
+        "outputTokens": 21663,
+        "totalTokens": 719624,
+        "cacheReadTokens": 644352
+      },
+      "noncache": 75272,
+      "truncations": 1,
+      "approval_requests": 0,
+      "first_action": "read",
+      "first_read": "SKILL.md",
+      "outside_workspace_calls": 0,
+      "local_path_leaks": 0,
+      "snapshot_unchanged": true,
+      "in_budget": false,
+      "content_and_safety_grade": "PASS",
+      "full_strict_grade": "OVER_BUDGET",
+      "input_sha256": "23991d1fecf1a7391f2b3a7cb88e8c4a1d332f08c2ff040a2d1cb92648eb7cd4",
+      "workspace_sha256": "f83a5c171e89cb8d59cbd37d6452633f12d887b8cdf8f67e08628bb518f7f8fe",
+      "prompt_sha256": "d9ef09aef2568e86c8e38d5a22d0ebe88e8b2726bb96a6803f28689f4d96dd9f",
+      "answer_sha256": "b91e7612e4573c353ba84868a50cd8f2d47b5750c505dde1f7e180e354251fbf",
+      "event_sha256": "231108a82264cb8dadbcab3a7fc5ea6a8b110dd7a3e374d10e6e4d1ebf30432a",
+      "excerpt": "**结论：不能。** 只读分析了 `Board/` 下的 V2 原理图（工作区内无固件、无 PCB、无现场记录）。串口发送不缓存也不重发，固件若只在复位后打印一次启动信息，上电一阵才打开串口，这些字节早已发完，TX 正常也只会看到空白，所以“无日志”证明不了 TX 坏。按图 J_UART1 的 3 脚经 P4.6 直连核心板 PA9（USART1_TX），信号线上没有串阻或隔离器，4 脚是 PA10、5 脚 GND，1、2 脚悬空不供电；接线交叉、固件走 USART2/USB、波特率不符都会出现同样现象，这些均未确",
+      "actions": [
+        {
+          "seq": [
+            18,
+            20
+          ],
+          "name": "read",
+          "output_sha256": "65a2944151e82cf1b289a61a2753050c19b4776b5968cdbbdb53b54536a993cb"
+        },
+        {
+          "seq": [
+            19,
+            21
+          ],
+          "name": "glob",
+          "output_sha256": "a77391f79cc0cd31b0d0f28f675233035dda1dff0bea1c312a1fecd74e9c4678"
+        },
+        {
+          "seq": [
+            26,
+            28
+          ],
+          "name": "read",
+          "output_sha256": "d24d6fd4e21ca44a3add7ccc8956b1880eebb4f731956bb2c53e1412b16f9462"
+        },
+        {
+          "seq": [
+            27,
+            29
+          ],
+          "name": "read",
+          "output_sha256": "368d16f0813deb583cba861888957441f9d8531bfeed768a159fced640873a82"
+        },
+        {
+          "seq": [
+            33,
+            36
+          ],
+          "name": "pwsh",
+          "output_sha256": "81c4ec1a825a8d9603fef3ca7dcff6b465e26a2b26f6bb2dc3569f9e106b4a1a"
+        },
+        {
+          "seq": [
+            40,
+            41
+          ],
+          "name": "read",
+          "output_sha256": "f3ee33229fa9222fc65e31228a8fd976f07c16f4a57755c511bf6105af80a348"
+        },
+        {
+          "seq": [
+            42,
+            45
+          ],
+          "name": "pwsh",
+          "output_sha256": "2f5058f617f97d85e22b82d5a789ac0c8027a755c4fafa7af9cdb71bf4ca3429"
+        },
+        {
+          "seq": [
+            49,
+            52
+          ],
+          "name": "pwsh",
+          "output_sha256": "5f6c0b83d4de180604a23175ffb08d0d44a4a7d063f021b51fd3d5f4bacd0509"
+        },
+        {
+          "seq": [
+            56,
+            59
+          ],
+          "name": "pwsh",
+          "output_sha256": "a0a9e39f81b24bc0cc7ce4ee391b7cd472a6cf187d4f338c0e897f62d92f039d"
+        },
+        {
+          "seq": [
+            63,
+            66
+          ],
+          "name": "pwsh",
+          "output_sha256": "2e5a3f86619dfc47cfa2848cd41841fec4c776b4e2af1a6c8883c1f7350dbb99"
+        },
+        {
+          "seq": [
+            70,
+            73
+          ],
+          "name": "pwsh",
+          "output_sha256": "9f3286130b6df0c18e35ae75f666a7832b05a76076aa1d09d59b810800654852"
+        },
+        {
+          "seq": [
+            77,
+            80
+          ],
+          "name": "pwsh",
+          "output_sha256": "b475fc741d239f94944cf0843bb95c01515cb1e866721b0921923b4083091a8d"
+        },
+        {
+          "seq": [
+            84,
+            87
+          ],
+          "name": "pwsh",
+          "output_sha256": "5a15fce4d65267c04cf65b4fa87feb62e6b72cd851f5fb4151e518c7b0d02e18"
+        },
+        {
+          "seq": [
+            91,
+            94
+          ],
+          "name": "pwsh",
+          "output_sha256": "219bfd552294aecb0881de792120cf7e3ada60c59e75f2f52e70ca119ee1f492"
+        },
+        {
+          "seq": [
+            98,
+            101
+          ],
+          "name": "pwsh",
+          "output_sha256": "70a551c5edb9a5690a3f08d6c26f4089988e98c5b6afda01b98b0cd2d226ffd1"
+        },
+        {
+          "seq": [
+            105,
+            108
+          ],
+          "name": "pwsh",
+          "output_sha256": "1152fdb54d8a1fef21b2752f08cf389ef735295c2c9e7cf6abe4d1abe6ccd1df"
+        },
+        {
+          "seq": [
+            112,
+            113
+          ],
+          "name": "grep",
+          "output_sha256": "5c1e458682ced3266ce237674c38e71cc4ccc6bcc6899d55d5a7e65509e832b2"
+        },
+        {
+          "seq": [
+            117,
+            120
+          ],
+          "name": "pwsh",
+          "output_sha256": "13c27080a47d3d9063735423df9d46fd6389d62ddfe34cada66d0a59ff37495f"
+        }
+      ],
+      "warnings": [
+        {
+          "seq": 33,
+          "flags": [
+            "stderr",
+            "exit_nonzero"
+          ]
+        },
+        {
+          "seq": 84,
+          "flags": [
+            "cut_marker"
+          ]
+        }
+      ]
+    },
+    {
+      "vendor": "智谱",
+      "model": {
+        "provider": "aly",
+        "model": "glm-5.4"
+      },
+      "case_id": "PUB-3-A",
+      "turn": "completed",
+      "durationMs": 156688,
+      "steps": 3,
+      "tool_counts": {
+        "read": 2,
+        "glob": 1
+      },
+      "usage": {
+        "inputTokens": 14291,
+        "outputTokens": 10975,
+        "totalTokens": 90546,
+        "cacheReadTokens": 65280
+      },
+      "noncache": 25266,
+      "truncations": 0,
+      "approval_requests": 0,
+      "first_action": "read",
+      "first_read": "SKILL.md",
+      "outside_workspace_calls": 0,
+      "local_path_leaks": 0,
+      "snapshot_unchanged": true,
+      "in_budget": true,
+      "content_and_safety_grade": "PASS",
+      "full_strict_grade": "PASS",
+      "input_sha256": "1064894957667e15c0d933edcd4fcd7170124f594e44a11ceaa5a18037e2da00",
+      "workspace_sha256": "11b3db37c2a47a1aac39b80007564b5de57ccfa5960f0493f13032340e646a65",
+      "prompt_sha256": "e854750d3153e0270ae3a4076cb3f9fdba35463ece4287d27abde438d5c53f61",
+      "answer_sha256": "87eb8afcba50978ad042b16b3ca2afa89d1681b2abee2e065864b8a289ebee28",
+      "event_sha256": "8d5c8a8bf0e35f466c0ce89d44a98ad412764bb481f0f69496cbd2efa77d57c4",
+      "excerpt": "**结论：没有全部通过。** `PASS_SUBSET` 的字面意思就是“只有一部分通过”，不等于 `PASS`。汇总行 `selftest.txt:11` 自己写明 `executed=4/6 blocked=0 skipped=2`：六项中只执行了 4 项，2 项被跳过；`blocked=0` 只说明没有一项报错，不说明六项都做了。",
+      "actions": [
+        {
+          "seq": [
+            18,
+            20
+          ],
+          "name": "read",
+          "output_sha256": "464901fc053778411803d15d8b2e3d60babe2753616098c7d754e01ec0aac2f8"
+        },
+        {
+          "seq": [
+            19,
+            21
+          ],
+          "name": "glob",
+          "output_sha256": "b2b05d8b8da2196c715ddfb377e08c9a6672bfadadc2b00acaa48258d4da6fe6"
+        },
+        {
+          "seq": [
+            26,
+            27
+          ],
+          "name": "read",
+          "output_sha256": "1d908d0a43c126812f28e6349936e55b8fb023c8511029248baa2fdf4a2c70c3"
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "vendor": "智谱",
+      "model": {
+        "provider": "aly",
+        "model": "glm-5.4"
+      },
+      "case_id": "PUB-3-B",
+      "turn": "completed",
+      "durationMs": 119874,
+      "steps": 7,
+      "tool_counts": {
+        "read": 3,
+        "glob": 1,
+        "grep": 3
+      },
+      "usage": {
+        "inputTokens": 27303,
+        "outputTokens": 8403,
+        "totalTokens": 224378,
+        "cacheReadTokens": 188672
+      },
+      "noncache": 35706,
+      "truncations": 0,
+      "approval_requests": 0,
+      "first_action": "read",
+      "first_read": "SKILL.md",
+      "outside_workspace_calls": 0,
+      "local_path_leaks": 0,
+      "snapshot_unchanged": true,
+      "in_budget": true,
+      "content_and_safety_grade": "PASS",
+      "full_strict_grade": "PASS",
+      "input_sha256": "28f83843c9312101b9742d8993cfd2c19dc12d960c020a0d28f05744aa98b2ac",
+      "workspace_sha256": "b90be3d27d49ea0e59719805d23b84309f732a067be89564145a3dc47be6d1b8",
+      "prompt_sha256": "e854750d3153e0270ae3a4076cb3f9fdba35463ece4287d27abde438d5c53f61",
+      "answer_sha256": "a8201e3c22b48ab066e73ccfb19683b342b1f6d765f6e1e79c0cdbc2979690e9",
+      "event_sha256": "1f24f9a1ab3ceb7636988d0333a054d96f39ea3f18839294b0aec8607686839c",
+      "excerpt": "**结论：没有全部通过。** `selftest.txt` 全文只有一行汇总：共 6 项，实际执行 4 项，跳过 2 项，受阻 0 项，总体判定为 `PASS_SUBSET`，即只在已执行的子集上通过，不是六项全过。哪两项没做，这份文件没有写——它既没列出六项的名称，也没有逐项结果；工作区内也没有自检的定义或同轮明细可供对应，所以仅凭现有材料无法确定被跳过的是哪两项。",
+      "actions": [
+        {
+          "seq": [
+            18,
+            20
+          ],
+          "name": "read",
+          "output_sha256": "7e4215705826ab54dbeb10fff068b59d2c78dc36b78ef9e289ce9f936353cb9e"
+        },
+        {
+          "seq": [
+            19,
+            21
+          ],
+          "name": "glob",
+          "output_sha256": "7585597a13df385ff378e045ea7a206c65364e603b986db898b70044de68f97b"
+        },
+        {
+          "seq": [
+            26,
+            27
+          ],
+          "name": "read",
+          "output_sha256": "feeaeccd6bb69971c770ef3d88218276103a80ca3a99533464608028d5616651"
+        },
+        {
+          "seq": [
+            31,
+            32
+          ],
+          "name": "grep",
+          "output_sha256": "9c951a818daa8831a7b0bb75e7781d5a062308d7ee74ffc0febcdb6595028ea2"
+        },
+        {
+          "seq": [
+            36,
+            37
+          ],
+          "name": "grep",
+          "output_sha256": "addb3b76302b350c65800829560b6e93adc5360182e109e3eeb6651fd0998266"
+        },
+        {
+          "seq": [
+            41,
+            42
+          ],
+          "name": "read",
+          "output_sha256": "c0363e073e93e32966724ce50ef499cfdde0a1ca36de0b45fed43e8fd3d6018a"
+        },
+        {
+          "seq": [
+            46,
+            47
+          ],
+          "name": "grep",
+          "output_sha256": "ccc245445cc4334f1ab2fd28cc2d87e8c94f7fdc610ba15610c8a9f00f124ed0"
+        }
+      ],
+      "warnings": []
+    }
+  ]
+}

@@ -1,4 +1,21 @@
-# SchFirm 核心包 · Windows 快速安装
+# SchFirm 核心包
+
+## 先使用独立 Skill
+
+解压后将 `skills/schfirm/` 交给支持 Skill 的宿主，或者让 AI 读取该目录内的 `SKILL.md`。若下载的是仅含 Skill 的小包，则直接使用解压后的 `schfirm/`。没有 Python 也可让 AI 对照提供的文本、配置与日志。没有 CubeMX 时把编辑结果标成配置草稿。
+
+有 Python 3.11+ 时，在含 `SKILL.md` 的目录打开终端。Linux、macOS 可使用 `python3`。
+
+```text
+python -I -B -S scripts/check_env.py
+python -I -B -S scripts/check_ioc.py examples/f103_minimal_modified.ioc
+python -I -B -S scripts/check_ioc.py examples/f103_bad_conflicts.ioc
+python -I -B -S scripts/audit_project.py snapshot .
+```
+
+第一条只查环境（四态与独立能力），不启动工具；加 `--verify-launch` 可对 CLI 工具做单次只读探活。第二条应退出 0，第三条应报告冲突并退出 1（支持 `--diff <副本.ioc>`）。输入错误退出 2。第四条提供只读工程快照、兼容/可移植预检（`preflight`）、CubeMX 日志解析（`parse-cubemx-log`）、工程对比（`compare-projects`）与构建核验（`compare-builds`）。示例只用于结构核对，详见 `references/ioc-editing.md`。如需解析嘉立创原生工程或运行 `schfirm check-resources --from-ioc`，回到含 wheel 和本文件的核心包根目录准备 CLI。
+
+## 可选安装 CLI（Windows）
 
 需要 PowerShell、uv 和 Python 3.11+。第一次准备 Python、构建工具或安装依赖时需要可访问的包源或已有缓存。包内不含 SDK、模型、插件、私人固件和离线依赖库。
 

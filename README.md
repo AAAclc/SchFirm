@@ -23,6 +23,27 @@ flowchart LR
 
 对照[原生工程](hardware/carrier_lqfp48_v2/SchFirm_Carrier_Dock_V2/SchFirm_Carrier_Dock_V2.eprj3)、[初始化和主循环](firmware/dock_v2_f103/src/main.c#L9-L24)、[自检输出](firmware/dock_v2_f103/src/app_selftest.c#L47)和[串口驱动](firmware/dock_v2_f103/src/drv_uart1.c#L9-L34)。图中展示的是设计连接与源码行为，实板信号待测。
 
+## 换电脑先试这一题
+
+复制 [skills/schfirm](skills/schfirm/) 到宿主的 Skill 目录，或解压独立包后让宿主直接读取 `schfirm/SKILL.md`。只要 AI 能读取文本，就可以用导出的网表、源码、日志和 `.ioc` 做分析。编辑需要文件写入权限。其他 18 项 Skill、Python、CubeMX 和硬件都是可选项。
+
+> 请阅读 SchFirm 的 examples/f103_minimal_base.ioc，说明 USART1 的收发针脚和波特率。将波特率改为 57600，只在工作目录新建 uart-draft.ioc。保留其他内容，不生成代码，不连接设备。说明还能验证什么。
+
+预期为 PA9 发送、PA10 接收，115200 改为 57600，只有 `USART1.BaudRate` 的值变化。原件不变。示例是自编片段，不能直接烧录。[编辑方法](skills/schfirm/references/ioc-editing.md)与 [HAL、外设和 CMake](skills/schfirm/references/stm32-hal-peripherals.md) 随包提供。
+
+有 Python 3.11+ 时，在源码根目录运行以下命令。无需安装依赖。Linux、macOS 可使用 `python3`。
+
+```text
+python -I -B -S skills/schfirm/scripts/check_env.py
+python -I -B -S skills/schfirm/scripts/check_ioc.py skills/schfirm/examples/f103_minimal_modified.ioc
+python -I -B -S skills/schfirm/scripts/check_ioc.py skills/schfirm/examples/f103_bad_conflicts.ioc
+python -I -B -S skills/schfirm/scripts/audit_project.py snapshot skills/schfirm/examples
+```
+
+第一条默认只读探测 STM32CubeMX / CubeIDE / CubeCLT / Arm GCC / GNU Make / STM32Cube 固件库与 DB，区分 `not_found`、`installed`、`discoverable`、`executable` 四态及独立能力（加 `--verify-launch` 才执行单次非 GUI CLI 探测）。`FOUND` 不代表程序已实跑、SDK 兼容或探针已连接。中间两条分别预期退出 0 和 1（支持 `--diff` 对比两份 `.ioc`）；完整 CLI 安装后还可用 `schfirm check-resources --from-ioc <copy.ioc> [--baseline-ioc <orig.ioc>]` 核验已登记芯片的引脚/映射/DMA 约束。最后一条 `audit_project.py` 提供只读工程快照（`snapshot`）、CubeMX/构建可移植性预检（`preflight`）、日志解析（`parse-cubemx-log`）、三模式工程比对（`compare-projects`）与构建产物归因（`compare-builds`）。
+
+**打包与安装**　`python -I -B -S tools/build_core.py --skill-only` 生成 `dist/schfirm-skill-0.1.0.zip`，含 16 项独立 Skill 文件（入口、3 个只读脚本、9 份参考页、3 份示例）、许可与校验清单。需要 `schfirm read-netlist`、`schfirm check-resources --from-ioc`、`schfirm doctor` 等完整 CLI 时，再按下面的方式安装。新增功能未计入历史模型复测成绩。
+
 ## 快速体验
 
 已有核心 ZIP 可按 [Windows 快速安装](evals/contest/INSTALL-core.md) 直接使用。用源码构建同版 ZIP，完成下方同步后运行 `uv run --frozen python tools/build_core.py`，产物和校验文件在 `dist/`。
@@ -97,16 +118,18 @@ uv run --frozen schfirm read-netlist hardware/PID_Balance_Car_3MCU_V7/验收/V7-
 
 | 层次 | 依赖和检查范围 |
 | --- | --- |
-| 基础 | 安装后运行默认 pytest。首次构建和安装测试 wheel 需要包源或缓存。包括公开三题、网表差分、资源检查、离线时序与可移植集成检查。缺少可选依赖时会列出跳过原因 |
+| 基础 | 安装后运行默认 pytest。首次构建和安装测试 wheel 需要包源或缓存。包括公开三题、网表差分、资源检查、离线时序、V01–V06 离线闭环、目标 F 报告/基准核验与可移植集成检查。缺少可选依赖时会列出跳过原因 |
 | 工程 | 宿主 clang、gcc 或 cc 可编译 C 驱动与模拟寄存器测试。构建 F103 另需 Arm GNU 工具链、CMake 3.21+、Ninja、STM32Cube F1 SDK。ELF 实查需要目标文件、readelf 和 nm |
-| 扩展 | 授权平衡车归档、Arm GCC 与本机 Gemini 配套插件用于额外回放和发现测试。仅本机复用，无需向模型发请求 |
+| 扩展 | 授权平衡车归档、Arm GCC、xPack RISC-V GCC、WCH/GD32 厂商 SDK、Unicorn 离线回放环境与本机 Gemini 配套插件用于额外回放、目标 F 三芯迁移复现和发现测试。仅本机复用，无需向模型发请求 |
+| CubeMX 真实闭环（显式开关） | 在具备授权归档、`STM32CubeMX`（含 `DB.6.0.150` 与 `STM32Cube_FW_F1_V1.8.6`）、Arm GCC 与 GNU Make 的本机，用 `--run-cubemx-e2e` 显式启用 `tests/integration/test_cubemx_balance_car_e2e.py`（默认与 `--require-full` 均不选中）。离线回归与实测脱敏记录见 [CubeMX 闭环验证汇总](evals/cubemx-validation/results.md)，不含硬件烧录与实板运行 |
+| L3a 裸板真机实测（已授权专项） | 裸 `GD32F303CCT6` 核心板 + ST-Link V2（SWD 1 MHz），通过 `pyocd` + `GD32F30x_DFP 2.2.1` 完成 T07（`S3`/`S2`/`S1`）与目标 F（`v7_hal_gd32f303`）真机硅片实测，并捕获修复三芯冷启动自递归 `memset()` 缺陷（详见 [GD32 L3a 实测报告](evals/contest/l3-gd32-bench.md)）；底板外设（L3b）与整车运行（L4）保持 `NOT_RUN` |
 
 ```powershell
 uv run --frozen pytest -ra
-uv run --frozen ruff check --no-cache src tests
+uv run --frozen ruff check --no-cache src tests skills/schfirm/scripts evals/contest/v7-hal/replay.py
 ```
 
-本批 Windows [复测记录](ACCEPTANCE.md#公开复测)中，只装 Python 工具时 127 项通过、9 项跳过。加上宿主 C 编译器后 130 项通过、6 项跳过。本机具备全部依赖时 136 项通过。请按实际环境核对每项跳过原因。
+本批 Windows [复测记录](ACCEPTANCE.md#公开复测)中，纳入 V01–V06 离线闭环与目标 F 三芯迁移回归后，本机完整依赖下默认 `pytest -ra` 与 `--require-full` 均为 `216 passed, 7 deselected`（7 项真实 CubeMX E2E 用例默认不选中），显式运行 `--run-cubemx-e2e --require-full tests/integration/test_cubemx_balance_car_e2e.py` 为 `7 passed`（未解释的 `CodeEngine:255` 日志保留 `CONDITIONAL_PASS`）。历史只装 Python 工具环境（127/9）、宿主 C 环境（130/6）、早期全依赖基线（136/136）与 V01–V06 初版（187/7）记录均保留于验收表对照；请按实际环境核对每项跳过或未选中原因。
 
 要验证完整环境，在具备依赖的干净副本运行以下命令。SDK 不在常规位置时设置 `STM32CUBE_F1_DIR` 指向含 `Drivers` 的目录。严格模式遇到缺依赖返回非零。未选择的用例不计通过，验全套时不要加筛选参数。
 
@@ -122,7 +145,7 @@ uv run --frozen pytest -ra --require-full
 
 - **AI 与工具分工**　宿主 AI 选择证据、判断风险并提出验证步骤。CLI 负责读图、逐针对照、核查资源分配、归并 V3 日志与发现本机工具。`uv run --frozen schfirm doctor --task schematic` 可检查环境。
 - **读图范围**　`--pcb-only` 在原理图中排除标记为不转 PCB 的器件。本例统计 34 件、124 条针脚记录，未读取 `.epcb2` 检查实际布线、铜层或 DRC。遇到缺页、歧义或不支持的图元请核对 `coverage_gaps`。资源检查仅覆盖给定分配表及 `checked_scope`。
-- **离线成果**　[Dock V2](evals/m2/dock_v2_f103_build_report.md) 已交叉编译并运行宿主机替身。[V7](evals/m2/s1_balance_car_audit.md) 复核过历史构建产物、语法与宿主机回放。没有据此确认 V7 完整重建、目标芯片迁移或实板效果。
+- **离线成果**　[Dock V2](evals/m2/dock_v2_f103_build_report.md) 已交叉编译并运行宿主机替身；[T07 三份 SPL 基准](evals/contest/migration.md) 已完成 6/6 双目标交叉构建与离线逐帧回放；[V7 HAL 专项](evals/contest/v7-hal-migration.md)（另见[源工程审计](evals/m2/s1_balance_car_audit.md)）已完成原版 35/35 隔离重建、STM32F103/CH32V203/GD32F303 三芯原生 SDK 交叉构建与 Unicorn 指令级差分回放（`C0–C5a` 3/3 匹配，3 类反例拦截，Q1–Q3 源缺陷与 CH32 早期硅版勘误均已留证）。上述所有离线成果均 **不含 L3 台架观测或 L4 实板运行（NOT_RUN）**。
 - **历史模型评测**　[首轮缺陷](docs/superpowers/specs/2026-12-15-schfirm-session-review-design.md)已保留。[B1-r4](evals/session-review/b1-r4-retest.md) 在 `7a39c27` 完成同版六场复验。[Q5](evals/session-review/q5-compact-evaluation.md) 的三场在 `fd9b739`，修复版 `2155044` 已复核 590 组等价性。三场网表截断合计从 10 次降至 1 次，未证明整体提速。
 - **短问怎么用**　问“最可能是什么原因，先查哪里”即可得到快速诊断和证据短表。需要追调用链时补充“深入分析”，需要逐项覆盖和复测判据时要求“工程审计”。三种深度的只读权限相同。[T08 离线复核与 Q7 记录](evals/session-review/retest.md)已准备，正式会话 0/12，自然触发 0/2，提效待测。
 

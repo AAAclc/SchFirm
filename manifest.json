@@ -9,10 +9,22 @@
       "skills/schfirm/references/schematic-analysis.md",
       "skills/schfirm/references/hardware-review.md",
       "skills/schfirm/references/firmware-design.md",
+      "skills/schfirm/references/stm32-hal-peripherals.md",
+      "skills/schfirm/references/ioc-editing.md",
       "skills/schfirm/references/chip-migration.md",
       "skills/schfirm/references/debugging.md",
       "skills/schfirm/references/verification.md",
       "skills/schfirm/references/tools.md"
+    ],
+    "standalone_scripts": [
+      "skills/schfirm/scripts/audit_project.py",
+      "skills/schfirm/scripts/check_env.py",
+      "skills/schfirm/scripts/check_ioc.py"
+    ],
+    "examples": [
+      "skills/schfirm/examples/f103_minimal_base.ioc",
+      "skills/schfirm/examples/f103_minimal_modified.ioc",
+      "skills/schfirm/examples/f103_bad_conflicts.ioc"
     ],
     "python_package": "src/schfirm",
     "cli_entrypoint": "schfirm",

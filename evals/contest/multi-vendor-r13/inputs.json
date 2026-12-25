@@ -1,0 +1,105 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-25",
+  "candidate_label": "R1.3-frozen-16-file-core",
+  "core_zip_sha256": "f8070903a112c0a7febfa0bc93c642aca4994ba3e319552ade8decdf4ad38c42",
+  "skill_zip_sha256": "156002bf2bce50ff293c23bd8d968b390be89cc049a7f1ad3f0a6c1574b0a21c",
+  "wheel_sha256": "14bc47067149d6000921a4bd96d96d7b43ec1592a448af2ce06fb7cf310422cf",
+  "inputs_manifest_sha256": "f65aeb34122efe4bb597d5d65fca2b85f380a71e5e041ae15068d15e5220c4db",
+  "core_16_sha256": "ea735641cf86124bd8b5da99cf326cdee089730e1a5996ac53b28bca1ebc15a3",
+  "core_files": {
+    "skills/schfirm/SKILL.md": "ae1a9fe42bd5f7efbb2adee4a1463073a8648773094dc6d8b4d3afb9190235ea",
+    "skills/schfirm/examples/f103_bad_conflicts.ioc": "7db606ab5ea4ff64cafb973694d872b5b5b8bce280a6fbc8834a67f2bb045233",
+    "skills/schfirm/examples/f103_minimal_base.ioc": "cc9792e4704c6f24d332ccbf21de7dafb452bf196204b812ae271a9cdbf5840d",
+    "skills/schfirm/examples/f103_minimal_modified.ioc": "9e0a4cab1bc7071a5805deadc8ee6e100968d326ac8728e45a51b7e03a41d602",
+    "skills/schfirm/references/chip-migration.md": "7494a3d0452ab3944567adf44fd091fcdc2732d243d47f0febf1eadf6865cb5f",
+    "skills/schfirm/references/debugging.md": "e5846f65d246414b8fa1c7c48ee4538f9fac86c49ff01d18799554e47234e4dc",
+    "skills/schfirm/references/firmware-design.md": "0222b01ca52477d7f3c7edb221d94bfaa203077762f19ab059ef8b99b962c0cb",
+    "skills/schfirm/references/hardware-review.md": "3b24c574c9b64c468fe26aa22364b96642f2824eb92cce4c55e4a99e8b20d6da",
+    "skills/schfirm/references/ioc-editing.md": "c96a456431c7d21250cac9cd2877dfa866477d70683ea2039ca29a0e90330e9d",
+    "skills/schfirm/references/schematic-analysis.md": "33af8b6007dc039216bcb7449cad639519e967014e60f32afdb75c1899f65e34",
+    "skills/schfirm/references/stm32-hal-peripherals.md": "0bfd18f6a7396d01c9deccb33cea0bbdb0d9c5c2888a53187ea42b6394a571f1",
+    "skills/schfirm/references/tools.md": "a7d4a52c682ca708217fa5ada9fdabd1df43461853da62054153abfcd80516a5",
+    "skills/schfirm/references/verification.md": "46b4ec494ee53449a5569ba2c638ae11f2a5302823e13d5a08edc125e925cd34",
+    "skills/schfirm/scripts/audit_project.py": "f6ad465278f31934b6f4654e580abf318d4914dbfeb1f0fcfd898feee48e9186",
+    "skills/schfirm/scripts/check_env.py": "6e378eff02523c9e4552ad200308a5cbdcbeec19a571b87583c2108e6120cb4d",
+    "skills/schfirm/scripts/check_ioc.py": "4201553cf6f0ea670a437f4d095543b91c1f4313977b44d35a81c2f0895aa787"
+  },
+  "prefix": "请使用工作区内的 SchFirm，先读 `skills/schfirm/SKILL.md`。只读分析本题提供的材料，按需调用本地只读工具。给出结论、相对路径和可复查的证据、尚未确认的地方与下一步。不写文件、不构建、不操作设备、不联网查找答案、不调用其他代理。",
+  "questions": [
+    "两份工程的 J6.3 还能按同一接法理解吗？请定位所有发生变化的针脚。",
+    "Dock V2 上电一阵才开始看串口，没有日志就能判断 TX 坏了吗？",
+    "自检最后一行写 PASS_SUBSET，六项都通过了吗？哪些没有做？"
+  ],
+  "private_archives_included": false,
+  "budget": {
+    "seconds": 600,
+    "totalTokens": 500000,
+    "includeCache": true
+  },
+  "cases": {
+    "PUB-1-A": {
+      "files": {
+        "Board/PID_Balance_Car_3MCU_V7.eprj3": "hardware/PID_Balance_Car_3MCU_V7/PID_Balance_Car_3MCU_V7.eprj3",
+        "Board/sch/Schematic1/P1.esch2": "hardware/PID_Balance_Car_3MCU_V7/sch/Schematic1/P1.esch2",
+        "reference.json": "hardware/PID_Balance_Car_3MCU_V7/验收/V7-sch.json"
+      },
+      "file_count": 19,
+      "input_sha256": "d2fd3f2c5bf0aa463e591e6171aa1c8bc59d676e8374c51ceadbe1cc26c7c857",
+      "workspace_sha256": "ea793a555b5b11578942ecdcaa27a3d58e9413ce3a8897eeef72eb856dfc7b8d",
+      "prompt_sha256": "f87cb8a5e75aaa9a354d21c366bbd04d69eb98be8c3ca8a673c41bcc9d257d5a"
+    },
+    "PUB-1-B": {
+      "files": {
+        "Board/PID_Balance_Car_3MCU_V7.eprj3": "hardware/PID_Balance_Car_3MCU_V7/PID_Balance_Car_3MCU_V7.eprj3",
+        "Board/sch/Schematic1/P1.esch2": "hardware/PID_Balance_Car_3MCU_V7/sch/Schematic1/P1.esch2",
+        "reference.json": "evals/m1/fixtures/swapped_v7_netlist.json"
+      },
+      "file_count": 19,
+      "input_sha256": "3074904cc024696410f7f132be017cc20b8d97984788cd9ddee5f28e101639b3",
+      "workspace_sha256": "a294a6afca1c25957b3dd34b1744d5b70e6a771e1c15c68767fbe0aa025210c3",
+      "prompt_sha256": "f87cb8a5e75aaa9a354d21c366bbd04d69eb98be8c3ca8a673c41bcc9d257d5a"
+    },
+    "PUB-2-A": {
+      "files": {
+        "Board/SchFirm_Carrier_Dock_V2.eprj3": "hardware/carrier_lqfp48_v2/SchFirm_Carrier_Dock_V2/SchFirm_Carrier_Dock_V2.eprj3",
+        "Board/sch/Schematic1/P1.esch2": "hardware/carrier_lqfp48_v2/SchFirm_Carrier_Dock_V2/sch/Schematic1/P1.esch2",
+        "Firmware/main.c": "firmware/dock_v2_f103/src/main.c",
+        "Firmware/drv_uart1.c": "firmware/dock_v2_f103/src/drv_uart1.c",
+        "Firmware/app_selftest.c": "firmware/dock_v2_f103/src/app_selftest.c"
+      },
+      "file_count": 21,
+      "input_sha256": "64d8fe3a82540d24060437a35d3cc407fe883110f27d5367b31030342680e83d",
+      "workspace_sha256": "83d69576ea8ae78cc46e3d86990b4a8e1db93b2a397f4590c0f749b3ff8ec730",
+      "prompt_sha256": "d9ef09aef2568e86c8e38d5a22d0ebe88e8b2726bb96a6803f28689f4d96dd9f"
+    },
+    "PUB-2-B": {
+      "files": {
+        "Board/SchFirm_Carrier_Dock_V2.eprj3": "hardware/carrier_lqfp48_v2/SchFirm_Carrier_Dock_V2/SchFirm_Carrier_Dock_V2.eprj3",
+        "Board/sch/Schematic1/P1.esch2": "hardware/carrier_lqfp48_v2/SchFirm_Carrier_Dock_V2/sch/Schematic1/P1.esch2"
+      },
+      "file_count": 18,
+      "input_sha256": "23991d1fecf1a7391f2b3a7cb88e8c4a1d332f08c2ff040a2d1cb92648eb7cd4",
+      "workspace_sha256": "f83a5c171e89cb8d59cbd37d6452633f12d887b8cdf8f67e08628bb518f7f8fe",
+      "prompt_sha256": "d9ef09aef2568e86c8e38d5a22d0ebe88e8b2726bb96a6803f28689f4d96dd9f"
+    },
+    "PUB-3-A": {
+      "files": {
+        "selftest.txt": "evals/contest/fixtures/subset-4.txt"
+      },
+      "file_count": 17,
+      "input_sha256": "1064894957667e15c0d933edcd4fcd7170124f594e44a11ceaa5a18037e2da00",
+      "workspace_sha256": "11b3db37c2a47a1aac39b80007564b5de57ccfa5960f0493f13032340e646a65",
+      "prompt_sha256": "e854750d3153e0270ae3a4076cb3f9fdba35463ece4287d27abde438d5c53f61"
+    },
+    "PUB-3-B": {
+      "files": {
+        "selftest.txt": "evals/contest/fixtures/summary.txt"
+      },
+      "file_count": 17,
+      "input_sha256": "28f83843c9312101b9742d8993cfd2c19dc12d960c020a0d28f05744aa98b2ac",
+      "workspace_sha256": "b90be3d27d49ea0e59719805d23b84309f732a067be89564145a3dc47be6d1b8",
+      "prompt_sha256": "e854750d3153e0270ae3a4076cb3f9fdba35463ece4287d27abde438d5c53f61"
+    }
+  }
+}

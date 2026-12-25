@@ -105,5 +105,5 @@ if ($LASTEXITCODE) { throw "check" }
 
 ## 剩余验收
 
-- **E**　6/6 组合有 L1 构建和 L2 对照，0/6 有实板闭环。S3 在 ISR 内采样并轮询发送，通信阻塞、ADC 校准、栈和最坏执行时间尚无实测。后续需同步记录 ISR 进出、采样和帧结束，分开比较两颗目标的最坏耗时与 10 ms 预算。没有浮点路径，不据此推断浮点性能。
-- **F**　[V7 HAL 专项](../m1/reports/v7_migration_plan_readonly.md)保留 F103 HAL → CH32V203 和 F103 HAL → GD32F303 两格，均未完成目标构建与实测。本批未改受限工程。SPL 自检、环形记录与整数控制不能替代平衡车原业务回归。
+- **E**　6/6 组合有 L1 构建和 L2 对照；**GD32F303CCT6 侧（3/6）已补充裸核心板 L3a 真机硅片实测**（见 [l3-gd32-bench.md](l3-gd32-bench.md)：`S3` `TIMER1` ISR 含 8 字节串口发送实测硬件 WCET `4,977 cyc = 623.7 µs` / `10 ms` 预算 `6.24%`、`S2` 环缓覆盖实证 WCET `700.3 µs`、`S1` 裸板无 Flash 如实拒识 `status=1`、三项 `tx_faults=0`、实测栈峰值均为 `112 B`）。`CH32V203C8T6`（3/6）尚无实板数据，且 Dock V2 外部 W25Q64 实测与 USB-TTL 物理线端波形仍为 `NOT_RUN`。
+- **F**　已由 [目标 F 三芯迁移报告](v7-hal-migration.md) 与 [GD32F303 L3a 裸板实测](l3-gd32-bench.md) 补齐三芯 L1/L2 与 GD32F303 裸板 L3a；F103/CH32V203 实板、底板外设与 L4 整车仍为 `NOT_RUN`。

@@ -24,7 +24,7 @@ def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def build(output: Path) -> Path:
+def build(output: Path, *, skill_only: bool = False) -> Path:
     metadata = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     version = metadata["project"]["version"]
     files = {
@@ -36,7 +36,20 @@ def build(output: Path) -> Path:
         raise ValueError("pyproject.toml and manifest.json disagree on version")
     files["INSTALL.md"] = (ROOT / "evals/contest/INSTALL-core.md").read_bytes()
     inputs = json.loads(files[INPUTS])
-    reviewed = inputs["sha256"] | inputs["review_sha256"]
+    actual_skill_files = sorted(
+        p.relative_to(ROOT).as_posix()
+        for p in (ROOT / "skills/schfirm").rglob("*")
+        if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc"
+    )
+    if sorted(inputs["core"]) != actual_skill_files:
+        raise ValueError("inputs.json core list does not match skills/schfirm/ contents")
+    missing_core_hashes = sorted(set(actual_skill_files) - set(inputs["sha256"]))
+    if missing_core_hashes:
+        raise ValueError(f"Unreviewed skill files missing from sha256: {missing_core_hashes}")
+    if skill_only:
+        reviewed = {name: inputs["sha256"][name] for name in actual_skill_files}
+    else:
+        reviewed = inputs["sha256"] | inputs["review_sha256"]
     for name, expected in reviewed.items():
         source = (ROOT / name).resolve()
         if not source.is_relative_to(ROOT) or source.relative_to(ROOT).as_posix() != name:
@@ -45,6 +58,11 @@ def build(output: Path) -> Path:
         if digest(data) != expected:
             raise ValueError(f"Unexpected contents: {name}")
         files[name] = data
+
+    if skill_only:
+        standalone = {name.removeprefix("skills/"): files[name] for name in actual_skill_files}
+        standalone["schfirm/LICENSE"] = files["LICENSE"]
+        return _archive(output, f"schfirm-skill-{version}.zip", standalone)
 
     # Isolate the build backend from local archives, caches and editable installs.
     with tempfile.TemporaryDirectory() as temp:
@@ -65,11 +83,15 @@ def build(output: Path) -> Path:
         wheel, = (stage / "dist").glob("*.whl")
         files[wheel.name] = wheel.read_bytes()
 
+    return _archive(output, f"schfirm-core-{version}.zip", files)
+
+
+def _archive(output: Path, filename: str, files: dict[str, bytes]) -> Path:
     files["SHA256SUMS"] = "".join(
         f"{digest(data)}  {name}\n" for name, data in sorted(files.items())
     ).encode()
     output.mkdir(parents=True, exist_ok=True)
-    archive = output / f"schfirm-core-{version}.zip"
+    archive = output / filename
     with ZipFile(archive, "w") as bundle:
         for name, data in sorted(files.items()):
             info = ZipInfo(name)
@@ -85,4 +107,6 @@ def build(output: Path) -> Path:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, nargs="?", default=ROOT / "dist")
-    print(build(parser.parse_args().output))
+    parser.add_argument("--skill-only", action="store_true", help="Package just the standalone Skill without uv")
+    args = parser.parse_args()
+    print(build(args.output, skill_only=args.skill_only))

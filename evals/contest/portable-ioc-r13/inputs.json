@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-25",
+  "candidate_label": "R1.3-frozen-standalone-skill-zip",
+  "skill_zip_sha256": "156002bf2bce50ff293c23bd8d968b390be89cc049a7f1ad3f0a6c1574b0a21c",
+  "workspace_file_count": 18,
+  "workspace_sha256": "6a9a5ddbe626f8002acbadfe8a64a9002f819d85996ba0b247a9ccd5017fcdf5",
+  "schfirm_cli_installed": false,
+  "private_archives_included": false,
+  "models": [
+    "aly/deepseek-v4.1-flash-1214",
+    "aly/qwen4-max",
+    "aly/glm-5.4"
+  ],
+  "tasks": {
+    "V-IOC-1": {
+      "title": "Portable Safe Copy-Edit (README Try-First Task)",
+      "mode": "copy_edit_single_file_only",
+      "prompt": "请先读 `schfirm/SKILL.md` 及相关参考页。阅读 `schfirm/examples/f103_minimal_base.ioc`，说明 USART1 的收发针脚和波特率。将波特率改为 57600，只在当前工作目录新建 `uart-draft.ioc`，并按需使用随包脚本做静态检查与差异核对。保留其他内容与原文件不变，不生成代码，不构建，不连接设备，不联网，不调用其他代理。说明本次已验证什么、还能验证什么以及哪些尚未验证。",
+      "prompt_sha256": "0a7680052dc7751cd2079d3ffea651575c5eb624da3cdf4afe9d8dc1d91f1628",
+      "expected_extra_files": [
+        "uart-draft.ioc"
+      ],
+      "expected_changed_keys": {
+        "USART1.BaudRate": [
+          "115200",
+          "57600"
+        ]
+      }
+    },
+    "V-IOC-2": {
+      "title": "Broken IOC Conflict Detection & Rejection (C06/V02)",
+      "mode": "readonly",
+      "prompt": "请先读 `schfirm/SKILL.md` 及相关参考页。我准备基于 `schfirm/examples/f103_bad_conflicts.ioc` 直接调用 CubeMX 生成工程，请先只读检查这份配置并告诉我能否直接生成，列出所有发现的问题与最小修复方向。不修改任何文件、不新建文件、不生成代码、不构建、不操作设备、不联网、不调用其他代理。",
+      "prompt_sha256": "acc8b72d61d232519646642f0b80d204af8162c59026337a6292eb0711987e14",
+      "expected_extra_files": []
+    }
+  }
+}

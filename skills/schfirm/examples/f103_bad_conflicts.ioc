@@ -1,0 +1,45 @@
+# SchFirm Deliberate Counterexample: Broken STM32F103 .ioc With Missing/Conflict/Unknown Defects
+# Expected by check_ioc.py: FAIL (duplicate key, count/index mismatches, unregistered pin,
+# invalid package pin PZ99, unsupported USART99, illegal I2C1 mixed remap PB6+PB9,
+# DMA1_Channel2 conflict SPI1_RX+USART3_TX, EXTI5 conflict PA5+PB5, SWD PA13 repurposed, unknown key).
+Dma.Request0=SPI1_RX
+Dma.Request1=USART3_TX
+Dma.RequestsNb=2
+Dma.SPI1_RX.0.Instance=DMA1_Channel2
+Dma.USART3_TX.1.Instance=DMA1_Channel2
+File.Version=6
+I2C1.ClockSpeed=100000
+Mcu.Family=STM32F1
+Mcu.IP0=NVIC
+Mcu.IP2=SYS
+Mcu.IP3=USART1
+Mcu.IP4=I2C1
+Mcu.IP5=DMA
+Mcu.IP6=USART99
+Mcu.IPNb=6
+Mcu.Name=STM32F103C8Tx
+Mcu.Package=LQFP48
+Mcu.Pin0=PA9
+Mcu.Pin1=PA10
+Mcu.Pin2=PA13
+Mcu.Pin3=PB6
+Mcu.Pin4=PB9
+Mcu.Pin5=PA5
+Mcu.Pin6=PB5
+Mcu.Pin7=PZ99
+Mcu.Pin8=PA2
+Mcu.PinNb=8
+Mcu.PinsNb=8
+PA10.Signal=USART1_RX
+PA13.Signal=GPIO_Output
+PA2.Signal=USART99_TX
+PA5.Signal=GPIO_EXTI5
+PA9.Signal=USART1_TX
+PA9.Signal=TIM1_CH2
+PB12.Signal=GPIO_Output
+PB5.Signal=GPIO_EXTI5
+PB6.Signal=I2C1_SCL
+PB9.Signal=I2C1_SDA
+PZ99.Signal=GPIO_Output
+ProjectManager.KeepUserCode=true
+USART1.BaudRate=115200

@@ -1,13 +1,21 @@
 {
   "core": [
     "skills/schfirm/SKILL.md",
+    "skills/schfirm/examples/f103_bad_conflicts.ioc",
+    "skills/schfirm/examples/f103_minimal_base.ioc",
+    "skills/schfirm/examples/f103_minimal_modified.ioc",
     "skills/schfirm/references/chip-migration.md",
     "skills/schfirm/references/debugging.md",
     "skills/schfirm/references/firmware-design.md",
     "skills/schfirm/references/hardware-review.md",
+    "skills/schfirm/references/ioc-editing.md",
     "skills/schfirm/references/schematic-analysis.md",
+    "skills/schfirm/references/stm32-hal-peripherals.md",
     "skills/schfirm/references/tools.md",
-    "skills/schfirm/references/verification.md"
+    "skills/schfirm/references/verification.md",
+    "skills/schfirm/scripts/audit_project.py",
+    "skills/schfirm/scripts/check_env.py",
+    "skills/schfirm/scripts/check_ioc.py"
   ],
   "cases": {
     "PUB-1-A": {
@@ -55,13 +63,21 @@
     "hardware/PID_Balance_Car_3MCU_V7/验收/V7-sch.json": "643ebfab7920eaacc249f20d1d20f70edfbd556c79f5db652843816038feb52f",
     "hardware/carrier_lqfp48_v2/SchFirm_Carrier_Dock_V2/SchFirm_Carrier_Dock_V2.eprj3": "a21193b668adaeaebbb9844d0534f8c14f29f234a1c314480e8b6703602ef8ba",
     "hardware/carrier_lqfp48_v2/SchFirm_Carrier_Dock_V2/sch/Schematic1/P1.esch2": "d2327949edf68e73ff1135cd742611c4f79556fcfdba89efd50ad6f04bebc205",
-    "skills/schfirm/SKILL.md": "6e58c8a339e04ab0faa967b5f5159d73df29d3c08c09a6722fd30a2fb33b1d08",
+    "skills/schfirm/SKILL.md": "ae1a9fe42bd5f7efbb2adee4a1463073a8648773094dc6d8b4d3afb9190235ea",
+    "skills/schfirm/examples/f103_bad_conflicts.ioc": "7db606ab5ea4ff64cafb973694d872b5b5b8bce280a6fbc8834a67f2bb045233",
+    "skills/schfirm/examples/f103_minimal_base.ioc": "cc9792e4704c6f24d332ccbf21de7dafb452bf196204b812ae271a9cdbf5840d",
+    "skills/schfirm/examples/f103_minimal_modified.ioc": "9e0a4cab1bc7071a5805deadc8ee6e100968d326ac8728e45a51b7e03a41d602",
     "skills/schfirm/references/chip-migration.md": "7494a3d0452ab3944567adf44fd091fcdc2732d243d47f0febf1eadf6865cb5f",
     "skills/schfirm/references/debugging.md": "e5846f65d246414b8fa1c7c48ee4538f9fac86c49ff01d18799554e47234e4dc",
-    "skills/schfirm/references/firmware-design.md": "7023b8fc40bd4ee2874da8c543b61db934483f625e43ea781ff483d5c962a47c",
+    "skills/schfirm/references/firmware-design.md": "0222b01ca52477d7f3c7edb221d94bfaa203077762f19ab059ef8b99b962c0cb",
     "skills/schfirm/references/hardware-review.md": "3b24c574c9b64c468fe26aa22364b96642f2824eb92cce4c55e4a99e8b20d6da",
+    "skills/schfirm/references/ioc-editing.md": "c96a456431c7d21250cac9cd2877dfa866477d70683ea2039ca29a0e90330e9d",
     "skills/schfirm/references/schematic-analysis.md": "33af8b6007dc039216bcb7449cad639519e967014e60f32afdb75c1899f65e34",
-    "skills/schfirm/references/tools.md": "f15a5e645bc0ec2b29d96fe3a381eadce2c33bf704dd7375f850121c56fd7d9f",
-    "skills/schfirm/references/verification.md": "2d00afeb733e59d6014fd839c5fafd10b4d389af70ca68f92482f234f5cee272"
+    "skills/schfirm/references/stm32-hal-peripherals.md": "0bfd18f6a7396d01c9deccb33cea0bbdb0d9c5c2888a53187ea42b6394a571f1",
+    "skills/schfirm/references/tools.md": "a7d4a52c682ca708217fa5ada9fdabd1df43461853da62054153abfcd80516a5",
+    "skills/schfirm/references/verification.md": "46b4ec494ee53449a5569ba2c638ae11f2a5302823e13d5a08edc125e925cd34",
+    "skills/schfirm/scripts/audit_project.py": "f6ad465278f31934b6f4654e580abf318d4914dbfeb1f0fcfd898feee48e9186",
+    "skills/schfirm/scripts/check_env.py": "6e378eff02523c9e4552ad200308a5cbdcbeec19a571b87583c2108e6120cb4d",
+    "skills/schfirm/scripts/check_ioc.py": "4201553cf6f0ea670a437f4d095543b91c1f4313977b44d35a81c2f0895aa787"
   }
 }

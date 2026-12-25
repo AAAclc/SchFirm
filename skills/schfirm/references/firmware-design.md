@@ -20,8 +20,11 @@
    - **I²C 总线防死锁设计**：支持检测总线忙/SDA 拉低，在器件与硬件条件允许时执行有限次（最多 9 个）SCL 时钟脉冲与 STOP 释放；故障持续保持时必须在有限时间内退出并上报明确错误码，绝不卡死主循环。
    - **DMA 缓冲区生命周期**：确认缓冲区位于合法静态/全局内存而非已返回栈帧，DMA 传输完成标志与超时退出清晰可控。
 
-## 3. 构建产物与配套工具复用
+## 3. 构建产物、HAL/IOC 协同与降级边界
 
+- **按需查阅专项页**：涉及 STM32 HAL 生命周期、常用外设陷阱、F1→F4 适配或 CMake 工具链拆分时读取 [stm32-hal-peripherals.md](stm32-hal-peripherals.md)；涉及 `.ioc` 增量修改、草稿编写与离线结构复验时读取 [ioc-editing.md](ioc-editing.md)。
+- **缺工具时的诚实降级**：缺少 STM32CubeMX、Arm GCC 或官方 SDK 时，仍可在授权范围内完成引脚/资源分配、`.ioc` 副本编辑或草稿、驱动接口与代码审查；具备编译器但缺少 CubeMX 时可独立验证既有源码构建（须标明源码来源，不宣称最新 `.ioc` 已生效），并按五栏状态将未执行环节标为 `NOT_RUN / BLOCKED`。
+- **现有 CubeIDE 静态 Makefile 同步与干净清理边界**：对采用 `STM32CubeIDE` 工具链的既有工程，CubeMX 再生成更新 `.cproject` 与源码但未必同步更新静态 `Debug/objects.list` 与 `Debug/*/subdir.mk`。修改已有外设且源文件清单不变时，清理旧 `.o/.d/.su/.cyclo/.elf/.bin/.map`（保留 `objects.list` 与 `.mk` 构建输入，不依赖 `RM := rm -rf`）后可执行干净构建；若新增外设生成了新的 `.c` 文件且 `audit_project.py preflight` 报 `STATIC_MAKEFILE_OUT_OF_SYNC`，须同步更新构建清单、改用 CubeIDE headless 或切换 CMake，严禁带病伪构建。
 - CMake 工程优先提供 `CMakePresets.json`，便于无缝复用本机 `gcc` Skill（`gcc_project.py`、`gcc_size.py`）或原生 `cmake --preset` / `cmake --build --preset`。
 - 每次构建记录：目标配置、编译器完整版本、首个编译错误与修复差异、最终退出码、`.elf` / `.hex` / `.bin` / `.map` 确切路径。
 - 若使用 `gcc_build.py` 等会写 `.embeddedskills/state.json` 的配套脚本，须确认处于已授权的构建任务中；否则直接使用原生 `cmake` / `ninja` / `make` 并把产物留在独立构建目录。

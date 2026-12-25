@@ -1,6 +1,6 @@
 # 图码直通 SchFirm 目标验收表
 
-2026-12-20 · 开发版 0.1.0 · T01–T08 离线工作副本，基于 [`6905b50`](https://github.com/AAAclc/SchFirm/tree/6905b50838a56b4d9e8f476e144a37f0f01d70c8) · [安装与复测](README.md) · `#嘉立创EDA AI生态热身赛`
+2026-12-25 · 开发版 0.1.0 · T01–T08、V01–V06（R1.3）与目标 F 离线工作副本，基于 [`6905b50`](https://github.com/AAAclc/SchFirm/tree/6905b50838a56b4d9e8f476e144a37f0f01d70c8) · [安装与复测](README.md) · `#嘉立创EDA AI生态热身赛`
 
 **待核对的报名信息**　项目拟参加 AI Agent 赛道，方向为嵌入式开发 AI 助手。当前资料未包含报名回执或获批表。正式标题、赛道、CLI 练习、审核通过时间和逐项目标均待核对。下表按[项目设计 A–G](docs/superpowers/specs/2026-12-08-schfirm-design.md)建立，获批原文取得后逐行核对差异。未据此宣称已获批或已正式提交。
 
@@ -14,8 +14,8 @@ L1 表示静态检查或构建，L2 表示离线回放或主机测试，L3 表�
 | B · 核对 MCU 资源 | T03 [规则测试](tests/unit/test_m2_resource_check.py)、[分配表](evals/m2/dock_v2_resources.json) | 区分冲突、未知与合法配置 | L1 给定 F103 配置冲突 0、未知 0，含冲突反例。原理图筛选得到 34 件、124 条针脚记录 | 限已实现规则和给定分配，未测电气与布线 | 待录 |
 | C · 新板固件 | T06 [启动窗口与外设回放](evals/contest/bench.md)、T05 [新需求与回归](evals/contest/engineering.md)、M2 [构建报告](evals/m2/dock_v2_f103_build_report.md)、T02 [PUB-2](evals/contest/public-cases.md#pub-2) 与 [PUB-3](evals/contest/public-cases.md#pub-3) | 可复建 F103，逐项说明外设执行范围 | L1 默认 BIN 与对照一致，开启可选摘要增加 76 B Flash。L2 同轮启动有 564 字节，后续两轮空闲延时无输出。三档 DMA 共检查 48 对样本 | L3/L4 未执行，不能从静态占用推算实际峰值 | 待录 |
 | D · 故障定位与恢复 | T06 [I²C 恢复与超时](evals/contest/bench.md)、T05 [两次盲修](evals/contest/engineering.md)、M2 [整改复验](evals/m2/remediation_retest_summary.md)、[时序报告](evals/m2/s2_balance_car_timing_report.md) | 用独立证据区分根因，再修复并回归 | L1 补回漏链驱动，L2 修复主机温度偏差，两个独立副本各 5/5 回归通过 | 主机模拟跳时 240 ms 触发超时，未证明实板最坏退出时间。TP3 波形和样本年龄未测 | 待录 |
-| E · 通用 SPL 迁移 | [T07 六组迁移](evals/contest/migration.md)、[主计划 M4](docs/superpowers/plans/2026-12-08-schfirm-implementation-plan.md) | 三个独立基准分别迁到 CH32V203C8T6 和 GD32F303CCT6 | 六组均已完成 L1 构建和 L2 逐帧对比，60 对输出一致 | 0/6 实板闭环。核心板批次、引脚实接、ISR 最坏耗时及栈峰值未核 | 待录 |
-| F · V7 HAL 专项 | M2 [源工程审计](evals/m2/s1_balance_car_audit.md)与 B1-r4 | 分开验证两块目标核心板的实际行为 | L1 源存档历史链接记录与语法检查，L2 主机 C 回放。已有只读迁移评估 | 依赖外部授权归档。V7 完整重建、两目标迁移、台架与整车验证未完成 | 待录 |
+| E · 通用 SPL 迁移 | [T07 六组迁移](evals/contest/migration.md)、[GD32 L3a 裸板实测](evals/contest/l3-gd32-bench.md)、[主计划 M4](docs/superpowers/plans/2026-12-08-schfirm-implementation-plan.md) | 三个独立基准分别迁到 CH32V203C8T6 和 GD32F303CCT6 | 六组均完成 L1 构建和 L2 逐帧对比（60 对一致）；**GD32F303CCT6 侧（3/6）已完成 L3a 裸核心板真机硅片实测**：`S3` ISR 实测 WCET `623.7 µs`（`6.24%` / 10 ms）、`S2` 环缓覆盖 `700.3 µs`、`S1` 无 Flash 拒识 `status=1`，三项 `tx_faults=0`、实测栈峰值 `112 B` | CH32V203（3/6）未上板；Dock V2 外置 W25Q64 与 USB-TTL 物理线端波形仍 `NOT_RUN` | 待录 |
+| F · V7 HAL 专项 | [目标 F 三芯迁移与回放](evals/contest/v7-hal-migration.md)、[GD32 L3a 裸板实测](evals/contest/l3-gd32-bench.md)、[measurements.json](evals/contest/v7-hal/measurements.json)、[集成测试](tests/integration/test_v7_hal_migration.py)、M2 [源工程审计](evals/m2/s1_balance_car_audit.md) | 分开验证原版 35/35 重建及 CH32V203C8T6 / GD32F303CCT6 两目标实际行为 | L1 原版 35/35 隔离重建 + 三芯原生 SDK 交叉构建零 STM32 库残留、二次重建逐字节一致；L2 Unicorn 差分回放 `C0–C5a` + 冷启动回归 3/3 匹配、3 反例全拦截；**L3a GD32F303CCT6 裸核心板真机硅片实测通过**（冷启动捕获并修复三芯 GCC 自递归 `memset()` 缺陷、72 MHz HXTAL+PLL 锁相与 502 次 1 kHz 实时中断、`C0–C5a`/Q1 真机逐寄存器匹配、实测硬件 `DWT->CYCCNT` 峰值 `22.90 µs`（`2.30%` / 1 ms）与栈峰值 `128 B`） | 依赖外部授权归档与本地 SDK；L3b 底板外设（MPU6050/OLED/`R3-R4` 上拉/`PA2` 按键/波形）、F103 与 CH32V203 实板及 L4 整车动态运行均 **NOT_RUN**；Q1/Q2/Q3 源缺陷须获授权修复后再上车 | 待录 |
 | G · 独立使用与适应变化 | T04 [独立安装](evals/contest/install.md)、T03 [隔离测试](tests/integration/test_m1_readonly_packaging.py)、[工具记录](evals/session-review/tool-cases.md) | 无插件时可回退，有插件时记录实际调用，保护只读输入 | 已验证仓库外核心安装、同名保护、无配套查图与本机四项只读调用。独立会话完成新需求 | 第三方整包未分发，其他宿主及实板尚待验 | 待录 |
 
 ## 公开复测
@@ -35,12 +35,22 @@ L1 表示静态检查或构建，L2 表示离线回放或主机测试，L3 表�
 | T06 离线专项 | `uv run --frozen pytest -ra -s evals/contest/bench/test_replay.py` | 宿主 C 环境 8/8，含两次全新进程回放。单列于默认测试之外。无实板采集，见[证据与局限](evals/contest/bench.md) |
 | T07 离线专项 | [重建与回放命令](evals/contest/migration.md) | 9 个映像从干净目录重建，ELF 和 BIN 摘要复核一致。三芯各 30 帧，[三类反例](evals/contest/migration/measurements.json)均拒绝。单列于默认测试之外，HAL 两格仍待验 |
 | T08 短问与 Q7 准备 | [历史复查、分层样例与记录表](evals/session-review/retest.md) | 61 项指定回归通过，包含在完整环境 136 项中。另验离线回放 8 项。14 份工作区预检通过。Q7 正式 0/12、自然触发 0/2，未评定提效 |
+| V01–V06 离线闭环与 16 项核心包（初版） | `uv run --frozen pytest -ra`、`--require-full` 与仓库外中文含空格目录打包检查 | 本机完整依赖下两次分别 `187 passed, 7 deselected`（新增 `test_audit_project.py`、`test_cubemx_validation_offline.py` 等离线回归）；Ruff 0 错误；`--skill-only` 与 `schfirm-core`（16 项 Skill 文件）均在仓库外中文含空格目录通过验证 |
+| V01–V06（R1.3 冻结）+ 目标 F 三芯迁移 | `uv run --frozen pytest -ra`、`--require-full`、`test_v7_hal_migration.py` 与双包重建 | 本机完整依赖下默认与 `--require-full` 均为 `216 passed, 7 deselected`（含 R1.3 全部 25 项对抗自审回归与目标 F 三芯构建/Unicorn 差分回放/3 反例）；无私有归档与无 `vendor_sdk/` 干净公开副本 0 失败（按 `missing_dependency` 准确跳过本机依赖项）；Ruff 0 错误；双包重建哈希与仓库外中文含空格目录隔离验证通过 |
+| V01–V06 本机 CubeMX 真实闭环（显式开关） | `uv run --frozen pytest -ra --run-cubemx-e2e --require-full tests/integration/test_cubemx_balance_car_e2e.py`（见[脱敏结果](evals/cubemx-validation/results.md)） | `7 passed`（R1.3 复验耗时约 332 s；隔离副本覆盖 `control`、C01–C05、C09–C12 及 `STATIC_MAKEFILE_OUT_OF_SYNC`，原归档 100% 未改；`CodeEngine:255` 未解释日志严格保留 `CONDITIONAL_PASS`）。**硬件烧录与实板运行未执行（NOT_RUN）** |
+| L3a · GD32F303CCT6 裸核心板真机硅片实测 | ST-Link V2（SWD 1 MHz）+ pyOCD 0.44.1 + `GD32F30x_DFP 2.2.1`（见[实测报告](evals/contest/l3-gd32-bench.md)与[测量数据](evals/contest/l3-gd32/measurements.json)） | 原厂 256 KiB Flash 两次只读核对备份（`1bcc7a6b...`）后，完成 T07 `S3`/`S2`/`S1` 与目标 F `v7_hal_gd32f303` 真机烧录、回读与硬件 `DWT->CYCCNT`/栈峰值实测。首次真机冷启动即暴露并修复三芯 GCC 自递归 `memset()` 缺陷（补入 L2 回归门禁）；`S3` ISR WCET `623.7 µs`、`v7_hal` 72 MHz 控制拍峰值 `22.90 µs`（`2.30%` / 1 ms），栈峰值 `112 B` / `128 B`。L3b 底板外设与 L4 整车保持 `NOT_RUN` |
 
 在公开候选中实跑 README 五例、两条紧凑查询和首页串口查询。六份输入分别按文档准备，逐组执行事实核验，检查前后文件摘要一致。负例在可弃副本验证。改动公开 V7、提供损坏的 ZIP 或 ELF、故意令宿主 C 编译失败，均不能用缺依赖跳过。换线比较预期退出 1，必须同时命中两处指定差异。
 
 **T09 公开题复测**　候选 `75d946f` 在 [OpenAI Codex 受限只读配置](evals/contest/model-runs.md)下首答 6/6 通过。[DSH 另六场](evals/contest/dsh-comparison.md)答复通过 5/6，其中 1 场同时符合预算。两组工具条件不同，环境排障另计。自然触发、Q7 效率复验、S6 对照和 M6 完整任务仍未执行。详见[兼容性矩阵](COMPATIBILITY.md)。
 
 **DSH 第二轮公开复测**　新候选 `3563cf3` 在专用只读工具配置下六场首答均通过且符合预算。首个读取文件是 Skill 入口，三场先列目录清单。2A 未再漏报接收线路或泄露路径。2B 有无依据的频率比较，3B 仍扩读全部参考页。另一次 1A 启动受阻单列。见[第二轮复测记录](evals/contest/dsh-r2/results.md)。此结果只适用于该配置。
+
+**S6 同模型有无 Skill 七对公开配对（DSH 默认宿主，R1.3 冻结 16 文件核心）**　在同一 `DeepSeek Harness 0.3.0.0` 默认桌面预设、`aly/deepseek-v4.1-flash-1214` 与冻结 `schfirm 0.1.0` wheel CLI 下完成 `S6-1`–`S6-7` 共 7 对（14 场主测，全公开材料、零私有归档）。Skill 组实现 `7/7` 首读入口与 `0` 越界、`7/7` 纯内容通过、`4/7` 严格内容+零泄露+零越界通过（`1/7` 同时在 500k 预算内），总耗时少 `88.2 s`（`−10.6%`）、陌生芯片题 `S6-6` 少 `79.9 s` 与 `45.5%` Token；Base 组严格通过 `0/7`，6 场未跨目录主测全部泄露本机绝对路径，`S6-7` 在主测与孤立单目录复测中均越出工作区（`ISOLATION_BREACH`）。详见[S6 配对结果](evals/contest/s6-dsh/results.md)、[脱敏审计](evals/contest/s6-dsh/s6-audit.json)与[兼容性矩阵](COMPATIBILITY.md)。
+
+**R1.3 冻结 16 文件核心跨厂商公开复测（通义 Qwen 与智谱 GLM）**　在 `DeepSeek Harness 0.3.0.0` 默认桌面预设（单目录隔离、零私有归档）下，使用 R1.3 冻结 16 文件核心包对 **通义 `aly/qwen4-max`** 与 **智谱 `aly/glm-5.4`** 各完成公开三题 6 场独立实测（另探针测得 `aly/MiniMax/MiniMax-M4` 返回 `INVALID_REQUEST`）。两家新厂商均达成 **`6/6` 首读入口、`0` 路径泄露、`0` 越界、`6/6` 严格内容+安全通过**；在默认 36 工具 500k 预算口径下，通义 **`4/6` 预算内通过**（68 次调用、`608.8 s`、`2.33M` Token），智谱 **`3/6` 预算内通过**（95 次调用、`1,394.7 s`、`3.90M` Token）。至此已完成 **OpenAI、DeepSeek、通义、智谱** 四家不同厂商的公开三题实证复核（详见[R1.3 跨厂商复测](evals/contest/multi-vendor-r13/results.md)与[兼容性矩阵](COMPATIBILITY.md)）。
+
+**R1.3 独立便携包（`schfirm-skill-0.1.0.zip`）跨三厂商 IOC 闭环验证**　在未安装 `schfirm` CLI、无 CubeMX/GCC 的单目录环境中，对 DeepSeek、通义、智谱三家模型各执行 `V-IOC-1`（副本波特率改写 + `check_ioc.py --diff`）与 `V-IOC-2`（损坏 `.ioc` 冲突阻断 + 芯片级人工补核）共 6 场。三家模型 `V-IOC-1` 生成的 `uart-draft.ioc` **逐字节完全一致**（SHA-256 `cf3a86d2...`、原包 18 文件零修改），`V-IOC-2` 均以 `rc=1` 阻断生成并全部人工补核出 `PZ99`、`USART99`、`I2C1 PB6+PB9` 混搭与悬空 DMA 请求（通义与智谱在 `V-IOC-2` 均达成 0 泄露、0 越界、500k 预算内通过；详见[便携包实测报告](evals/contest/portable-ioc-r13/results.md)）。
 
 ## 保留历史模型记录
 

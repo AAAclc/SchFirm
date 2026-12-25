@@ -234,6 +234,367 @@ def test_case_b_unverified_mcu_never_inherits_stm32_rules(tmp_path: Path, capsys
     assert out["data"]["coverage_gaps"]
 
 
+_VALID_F103_IOC = """\
+#MicroXplorer Configuration settings - do not modify
+Dma.Request0=USART3_RX
+Dma.Request1=USART3_TX
+Dma.RequestsNb=2
+Dma.USART3_RX.0.Instance=DMA1_Channel3
+Dma.USART3_TX.1.Instance=DMA1_Channel2
+File.Version=6
+I2C1.I2C_Mode=I2C_Fast
+I2C1.IPParameters=I2C_Mode
+Mcu.CPN=STM32F103C8T6
+Mcu.Family=STM32F1
+Mcu.IP0=DMA
+Mcu.IP1=I2C1
+Mcu.IP2=NVIC
+Mcu.IP3=RCC
+Mcu.IP4=SYS
+Mcu.IP5=TIM2
+Mcu.IP6=USART3
+Mcu.IPNb=7
+Mcu.Name=STM32F103C(8-B)Tx
+Mcu.Package=LQFP48
+Mcu.Pin0=PA0-WKUP
+Mcu.Pin1=PA1
+Mcu.Pin2=PA13
+Mcu.Pin3=PA14
+Mcu.Pin4=PB8
+Mcu.Pin5=PB9
+Mcu.Pin6=PB10
+Mcu.Pin7=PB11
+Mcu.Pin8=PC13-TAMPER-RTC
+Mcu.Pin9=VP_SYS_VS_Systick
+Mcu.PinsNb=10
+Mcu.UserName=STM32F103C8Tx
+PA0-WKUP.Signal=S_TIM2_CH1_ETR
+PA1.Signal=S_TIM2_CH2
+PA13.Signal=SYS_JTMS-SWDIO
+PA14.Signal=SYS_JTCK-SWCLK
+PB8.Signal=I2C1_SCL
+PB9.Signal=I2C1_SDA
+PB10.Signal=USART3_TX
+PB11.Signal=USART3_RX
+PC13-TAMPER-RTC.Signal=GPIO_Output
+SH.S_TIM2_CH1_ETR.0=TIM2_CH1,Encoder_Interface
+SH.S_TIM2_CH1_ETR.ConfNb=1
+SH.S_TIM2_CH2.0=TIM2_CH2,Encoder_Interface
+SH.S_TIM2_CH2.ConfNb=1
+USART3.BaudRate=9600
+USART3.IPParameters=BaudRate
+VP_SYS_VS_Systick.Signal=SYS_VS_Systick
+"""
+
+
+def _run_cli_from_ioc(
+    tmp_path: Path, capsys, ioc_text: str, *, baseline_text: str | None = None
+) -> tuple[int, dict, str]:
+    cand = tmp_path / "candidate.ioc"
+    cand.write_text(ioc_text, encoding="utf-8")
+    argv = ["check-resources", "--from-ioc", str(cand)]
+    if baseline_text is not None:
+        base = tmp_path / "baseline.ioc"
+        base.write_text(baseline_text, encoding="utf-8")
+        argv.extend(["--baseline-ioc", str(base)])
+    rc = cli_main(argv)
+    raw = capsys.readouterr().out
+    return rc, json.loads(raw), raw
+
+
+def test_ioc_identity_and_aliases(tmp_path: Path, capsys) -> None:
+    """P0-02：核验 CPN/UserName/通配名/字段冲突/封装冲突/引脚别名与 SH.* 共享信号映射."""
+    # 1. CPN 精确命中 + PA0-WKUP/PC13-TAMPER-RTC + SH.* TIM2 映射 -> 无冲突（仅 BOOT0 未知）
+    rc, out, raw = _run_cli_from_ioc(tmp_path, capsys, _VALID_F103_IOC)
+    assert rc == 0
+    assert out["status"] == "CONDITIONAL_PASS"
+    assert out["data"]["verified_profile"] is True
+    assert out["data"]["conflict_count"] == 0
+    assert out["data"]["mcu_identity"]["selected_field"] == "Mcu.CPN"
+    assert "TIM2" in out["data"]["checked_scope"]["verified_hardware_peripherals"]
+    assert "I2C1" in out["data"]["checked_scope"]["verified_hardware_peripherals"]
+    assert "USART3" in out["data"]["checked_scope"]["verified_hardware_peripherals"]
+    assert str(tmp_path) not in raw
+    assert out["data"]["baseline_compared"] is False
+
+    # 2. 缺 CPN 时回退到已登记 Mcu.UserName -> 仍精确命中
+    no_cpn = _VALID_F103_IOC.replace("Mcu.CPN=STM32F103C8T6\n", "")
+    rc2, out2, _ = _run_cli_from_ioc(tmp_path, capsys, no_cpn)
+    assert rc2 == 0 and out2["data"]["verified_profile"] is True
+    assert out2["data"]["mcu_identity"]["selected_field"] == "Mcu.UserName"
+
+    # 3. 仅有通配名 Mcu.Name=STM32F103C(8-B)Tx -> 必须 BLOCKED
+    wildcard_only = no_cpn.replace("Mcu.UserName=STM32F103C8Tx\n", "")
+    rc3, out3, _ = _run_cli_from_ioc(tmp_path, capsys, wildcard_only)
+    assert rc3 == 0 and out3["status"] == "BLOCKED"
+    assert out3["data"]["verified_profile"] is False
+
+    # 4. CPN 与 UserName/Family 矛盾 -> 必须 BLOCKED（不能被低优先级字段掩盖）
+    conflict_id = _VALID_F103_IOC.replace("Mcu.UserName=STM32F103C8Tx", "Mcu.UserName=STM32F407VGTx")
+    rc4, out4, _ = _run_cli_from_ioc(tmp_path, capsys, conflict_id)
+    assert rc4 == 0 and out4["status"] == "BLOCKED"
+
+    # 5. 封装冲突（LQFP64 != LQFP48）-> 必须 BLOCKED
+    bad_pkg = _VALID_F103_IOC.replace("Mcu.Package=LQFP48", "Mcu.Package=LQFP64")
+    rc5, out5, _ = _run_cli_from_ioc(tmp_path, capsys, bad_pkg)
+    assert rc5 == 0 and out5["status"] == "BLOCKED"
+
+    # 6. 未核验芯片 STM32H743VITx -> 必须 BLOCKED，绝不继承 F103 规则
+    h7 = (
+        "Mcu.CPN=STM32H743VIT6\nMcu.Family=STM32H7\nMcu.Package=LQFP100\n"
+        "Mcu.IP0=SYS\nMcu.IPNb=1\nMcu.Pin0=PA13\nMcu.PinsNb=1\nPA13.Signal=SYS_JTMS-SWDIO\n"
+    )
+    rc6, out6, _ = _run_cli_from_ioc(tmp_path, capsys, h7)
+    assert rc6 == 0 and out6["status"] == "BLOCKED"
+
+
+def test_ioc_reassignment_and_dma_mapping(tmp_path: Path, capsys) -> None:
+    """P0-02：PA13、PB8 替换与单条 DMA 错配三个单缺陷样本 + 正对照 + bad_conflicts 样本."""
+    # Positive control: original vs itself -> no conflicts
+    rc_ok, out_ok, _ = _run_cli_from_ioc(
+        tmp_path, capsys, _VALID_F103_IOC, baseline_text=_VALID_F103_IOC
+    )
+    assert rc_ok == 0 and out_ok["data"]["conflict_count"] == 0
+    assert out_ok["data"]["baseline_compared"] is True
+
+    # Single defect 1: PA13 SWD reassigned to GPIO_Output -> protected_pin_reassigned
+    pa13_bad = _VALID_F103_IOC.replace("PA13.Signal=SYS_JTMS-SWDIO", "PA13.Signal=GPIO_Output")
+    rc1, out1, _ = _run_cli_from_ioc(tmp_path, capsys, pa13_bad, baseline_text=_VALID_F103_IOC)
+    assert rc1 == 1 and out1["status"] == "FAIL"
+    assert any(f["code"] == "protected_pin_reassigned" for f in out1["data"]["findings"])
+
+    # Single defect 2: PB8 replaced from I2C1_SCL to GPIO_Output while I2C1 remains enabled
+    pb8_bad = _VALID_F103_IOC.replace("PB8.Signal=I2C1_SCL", "PB8.Signal=GPIO_Output")
+    rc2, out2, _ = _run_cli_from_ioc(tmp_path, capsys, pb8_bad, baseline_text=_VALID_F103_IOC)
+    assert rc2 == 1 and out2["status"] == "FAIL"
+    assert any(f["code"] == "required_signal_removed" for f in out2["data"]["findings"])
+
+    # Positive control: legal full-group migration of I2C1 from PB8/PB9 to PB6/PB7, freeing PB8
+    legal_mig = (
+        _VALID_F103_IOC.replace("Mcu.Pin4=PB8\nMcu.Pin5=PB9\n", "Mcu.Pin4=PB6\nMcu.Pin5=PB7\n")
+        .replace("Mcu.PinsNb=10", "Mcu.PinsNb=11\nMcu.Pin10=PB8")
+        .replace("PB8.Signal=I2C1_SCL\nPB9.Signal=I2C1_SDA", "PB6.Signal=I2C1_SCL\nPB7.Signal=I2C1_SDA\nPB8.Signal=GPIO_Output")
+    )
+    rc_mig, out_mig, _ = _run_cli_from_ioc(
+        tmp_path, capsys, legal_mig, baseline_text=_VALID_F103_IOC
+    )
+    assert rc_mig == 0 and out_mig["data"]["conflict_count"] == 0
+
+    # Single defect 3: USART3_RX mapped to idle DMA1_Channel5 instead of DMA1_Channel3
+    dma_mismatch = _VALID_F103_IOC.replace(
+        "Dma.USART3_RX.0.Instance=DMA1_Channel3", "Dma.USART3_RX.0.Instance=DMA1_Channel5"
+    )
+    rc3, out3, _ = _run_cli_from_ioc(tmp_path, capsys, dma_mismatch, baseline_text=_VALID_F103_IOC)
+    assert rc3 == 1 and out3["status"] == "FAIL"
+    assert any(f["code"] == "dma_instance_mismatch" for f in out3["data"]["findings"])
+
+    # Full conflict example: skills/schfirm/examples/f103_bad_conflicts.ioc
+    bad_ex = REPO_ROOT / "skills" / "schfirm" / "examples" / "f103_bad_conflicts.ioc"
+    rc_ex = cli_main(["check-resources", "--from-ioc", str(bad_ex)])
+    out_ex = json.loads(capsys.readouterr().out)
+    assert rc_ex == 1 and out_ex["status"] == "FAIL"
+    ex_codes = {f["code"] for f in out_ex["data"]["findings"]}
+    assert {
+        "invalid_package_pin",
+        "unsupported_peripheral_on_mcu",
+        "illegal_peripheral_remap_group",
+        "dma_channel_conflict",
+        "protected_pin_reassigned",
+    }.issubset(ex_codes)
+
+
+def test_r1_p0_05_identity_baseline_swd(tmp_path: Path, capsys) -> None:
+    """R1-P0-05：器件身份与可共享规则分离、基线有效性/同芯校验、逐脚 SWD 保护与原有检查不退化."""
+    # 1. C8 exact CPN + C8 UserName + wildcard -> verified, keeps C8 identity
+    rc_c8, out_c8, _ = _run_cli_from_ioc(tmp_path, capsys, _VALID_F103_IOC)
+    assert rc_c8 == 0 and out_c8["data"]["verified_profile"] is True
+    assert out_c8["data"]["mcu"] == "STM32F103C8T6"
+    assert out_c8["data"]["baseline_compared"] is False
+
+    # 2. CB exact CPN + CB UserName + wildcard -> verified, MUST preserve CB identity (not C8!)
+    cb_valid = _VALID_F103_IOC.replace(
+        "Mcu.CPN=STM32F103C8T6", "Mcu.CPN=STM32F103CBT6"
+    ).replace("Mcu.UserName=STM32F103C8Tx", "Mcu.UserName=STM32F103CBTx")
+    rc_cb, out_cb, _ = _run_cli_from_ioc(tmp_path, capsys, cb_valid)
+    assert rc_cb == 0 and out_cb["data"]["verified_profile"] is True
+    assert out_cb["data"]["mcu"] == "STM32F103CBT6"
+    assert out_cb["data"]["mcu_identity"]["canonical_mcu"] == "STM32F103CBT6"
+
+    # 3. Cross-mixed CB CPN + C8 UserName -> BLOCKED!
+    cb_c8_mix = _VALID_F103_IOC.replace("Mcu.CPN=STM32F103C8T6", "Mcu.CPN=STM32F103CBT6")
+    rc_mix1, out_mix1, _ = _run_cli_from_ioc(tmp_path, capsys, cb_c8_mix)
+    assert rc_mix1 == 0 and out_mix1["status"] == "BLOCKED"
+    assert out_mix1["data"]["verified_profile"] is False
+
+    # 4. Cross-mixed C8 CPN + CB UserName -> BLOCKED!
+    c8_cb_mix = _VALID_F103_IOC.replace("Mcu.UserName=STM32F103C8Tx", "Mcu.UserName=STM32F103CBTx")
+    rc_mix2, out_mix2, _ = _run_cli_from_ioc(tmp_path, capsys, c8_cb_mix)
+    assert rc_mix2 == 0 and out_mix2["status"] == "BLOCKED"
+    assert out_mix2["data"]["verified_profile"] is False
+
+    # 5. Wildcard only & wrong package -> BLOCKED
+    wc_only = _VALID_F103_IOC.replace("Mcu.CPN=STM32F103C8T6\n", "").replace(
+        "Mcu.UserName=STM32F103C8Tx\n", ""
+    )
+    rc_wc, out_wc, _ = _run_cli_from_ioc(tmp_path, capsys, wc_only)
+    assert rc_wc == 0 and out_wc["status"] == "BLOCKED"
+    bad_pkg = _VALID_F103_IOC.replace("Mcu.Package=LQFP48", "Mcu.Package=LQFP64")
+    rc_pkg, out_pkg, _ = _run_cli_from_ioc(tmp_path, capsys, bad_pkg)
+    assert rc_pkg == 0 and out_pkg["status"] == "BLOCKED"
+
+    # 6. Baseline invalid / empty / duplicate key / different chip -> BLOCKED & baseline_compared=False
+    _rc_empty_b, out_empty_b, _ = _run_cli_from_ioc(
+        tmp_path, capsys, _VALID_F103_IOC, baseline_text=""
+    )
+    assert out_empty_b["status"] == "BLOCKED"
+    assert out_empty_b["data"]["baseline_compared"] is False
+
+    dup_base = _VALID_F103_IOC + "USART3.BaudRate=9600\n"
+    _rc_dup_b, out_dup_b, _ = _run_cli_from_ioc(
+        tmp_path, capsys, _VALID_F103_IOC, baseline_text=dup_base
+    )
+    assert out_dup_b["status"] == "BLOCKED"
+    assert out_dup_b["data"]["baseline_compared"] is False
+
+    h7_base = (
+        "Mcu.CPN=STM32H743VIT6\nMcu.Family=STM32H7\nMcu.Package=LQFP100\n"
+        "Mcu.IP0=SYS\nMcu.IPNb=1\nMcu.Pin0=PA13\nMcu.PinsNb=1\nPA13.Signal=SYS_JTMS-SWDIO\n"
+    )
+    _rc_h7_b, out_h7_b, _ = _run_cli_from_ioc(
+        tmp_path, capsys, _VALID_F103_IOC, baseline_text=h7_base
+    )
+    assert out_h7_b["status"] == "BLOCKED"
+    assert out_h7_b["data"]["baseline_compared"] is False
+
+    # CB baseline vs C8 candidate -> different chip density -> BLOCKED & baseline_compared=False
+    _rc_cb_b, out_cb_b, _ = _run_cli_from_ioc(
+        tmp_path, capsys, _VALID_F103_IOC, baseline_text=cb_valid
+    )
+    assert out_cb_b["status"] == "BLOCKED"
+    assert out_cb_b["data"]["baseline_compared"] is False
+
+    # 6b. Incomplete baseline missing pin/IP declarations or SWD -> BLOCKED & baseline_compared=False (R1 Batch 2 P0-05)
+    stub_base = "File.Version=6\nMcu.CPN=STM32F103C8T6\nMcu.Family=STM32F1\nMcu.Package=LQFP48\n"
+    _rc_stub, out_stub, _ = _run_cli_from_ioc(tmp_path, capsys, _VALID_F103_IOC, baseline_text=stub_base)
+    assert out_stub["status"] == "BLOCKED", out_stub
+    assert out_stub["data"]["baseline_compared"] is False
+    assert out_stub["data"]["verified_profile"] is False
+
+    # 6c. evaluate_pre_generation_gate MUST reject missing fields (conflict_count/coverage_gaps/findings/exit_code/unreliable diff)
+    from schfirm.resource_check import check_mcu_resources_from_ioc, evaluate_pre_generation_gate
+
+    good_ioc = {"status": "no_structural_issues", "exit_code": 0, "issues": [], "diff": {"reliable": True}}
+    good_res = {
+        "status": "PASS",
+        "data": {
+            "verified_profile": True,
+            "conflict_count": 0,
+            "baseline_compared": True,
+            "coverage_gaps": [],
+            "findings": [],
+            "mcu_identity": {"canonical_mcu": "STM32F103C8T6"},
+        },
+    }
+    assert evaluate_pre_generation_gate(0, good_ioc, 0, good_res)["allowed"] is True
+    for bad_key in ("conflict_count", "coverage_gaps", "findings"):
+        bad_res = json.loads(json.dumps(good_res))
+        del bad_res["data"][bad_key]
+        g_bad = evaluate_pre_generation_gate(0, good_ioc, 0, bad_res)
+        assert g_bad["allowed"] is False, f"Gate allowed missing data.{bad_key}: {g_bad}"
+    bad_ioc_unrel = {"status": "no_structural_issues", "exit_code": 0, "issues": [], "diff": {"reliable": False}}
+    assert evaluate_pre_generation_gate(0, bad_ioc_unrel, 0, good_res)["allowed"] is False
+    bad_ioc_no_rc = {"status": "no_structural_issues"}
+    assert evaluate_pre_generation_gate(0, bad_ioc_no_rc, 0, good_res)["allowed"] is False
+    bad_ioc_no_issues = {"status": "no_structural_issues", "exit_code": 0}
+    assert evaluate_pre_generation_gate(0, bad_ioc_no_issues, 0, good_res)["allowed"] is False
+    # Tampered conflict inside findings while conflict_count=0 -> MUST FAIL!
+    tampered_res = json.loads(json.dumps(good_res))
+    tampered_res["data"]["findings"] = [{"code": "pin_conflict", "severity": "conflict"}]
+    g_tamp = evaluate_pre_generation_gate(0, good_ioc, 0, tampered_res)
+    assert g_tamp["allowed"] is False and g_tamp["decision"] == "FAIL", g_tamp
+    # Missing mcu_identity -> MUST BLOCK!
+    no_id_res = json.loads(json.dumps(good_res))
+    del no_id_res["data"]["mcu_identity"]
+    assert evaluate_pre_generation_gate(0, good_ioc, 0, no_id_res)["allowed"] is False
+    # NUL byte inside candidate .ioc -> MUST BLOCK!
+    nul_ioc_p = tmp_path / "nul_cand.ioc"
+    nul_ioc_p.write_bytes(_VALID_F103_IOC.encode("utf-8") + b"#bad\x00\n")
+    r_nul = check_mcu_resources_from_ioc(nul_ioc_p)
+    assert r_nul.verified_profile is False, r_nul.to_dict()
+
+    # 7. Structurally valid deletion of PA13 (re-indexed Mcu.Pin* and Mcu.PinsNb=9) -> FAIL citing PA13
+    pa13_deleted = (
+        _VALID_F103_IOC.replace("Mcu.Pin2=PA13\n", "")
+        .replace("Mcu.Pin3=PA14", "Mcu.Pin2=PA14")
+        .replace("Mcu.Pin4=PB8", "Mcu.Pin3=PB8")
+        .replace("Mcu.Pin5=PB9", "Mcu.Pin4=PB9")
+        .replace("Mcu.Pin6=PB10", "Mcu.Pin5=PB10")
+        .replace("Mcu.Pin7=PB11", "Mcu.Pin6=PB11")
+        .replace("Mcu.Pin8=PC13-TAMPER-RTC", "Mcu.Pin7=PC13-TAMPER-RTC")
+        .replace("Mcu.Pin9=VP_SYS_VS_Systick", "Mcu.Pin8=VP_SYS_VS_Systick")
+        .replace("Mcu.PinsNb=10", "Mcu.PinsNb=9")
+        .replace("PA13.Signal=SYS_JTMS-SWDIO\n", "")
+    )
+    rc_del13, out_del13, _ = _run_cli_from_ioc(
+        tmp_path, capsys, pa13_deleted, baseline_text=_VALID_F103_IOC
+    )
+    assert rc_del13 == 1 and out_del13["status"] == "FAIL"
+    assert any(
+        f["resource"] == "PA13" and f["severity"] == "conflict"
+        for f in out_del13["data"]["findings"]
+    )
+
+    # 8. Both PA13 and PA14 set to SYS_JTCK-SWCLK -> FAIL citing PA13
+    both_swclk = _VALID_F103_IOC.replace(
+        "PA13.Signal=SYS_JTMS-SWDIO", "PA13.Signal=SYS_JTCK-SWCLK"
+    )
+    rc_both, out_both, _ = _run_cli_from_ioc(
+        tmp_path, capsys, both_swclk, baseline_text=_VALID_F103_IOC
+    )
+    assert rc_both == 1 and out_both["status"] == "FAIL"
+    assert any(
+        f["resource"] == "PA13" and f["code"] == "protected_pin_reassigned"
+        for f in out_both["data"]["findings"]
+    )
+
+    # 9. Swapped PA13/PA14 SWD signals -> FAIL citing both PA13 and PA14
+    swapped_swd = _VALID_F103_IOC.replace(
+        "PA13.Signal=SYS_JTMS-SWDIO\nPA14.Signal=SYS_JTCK-SWCLK",
+        "PA13.Signal=SYS_JTCK-SWCLK\nPA14.Signal=SYS_JTMS-SWDIO",
+    )
+    rc_swp, out_swp, _ = _run_cli_from_ioc(
+        tmp_path, capsys, swapped_swd, baseline_text=_VALID_F103_IOC
+    )
+    assert rc_swp == 1 and out_swp["status"] == "FAIL"
+    swp_res = {f["resource"] for f in out_swp["data"]["findings"] if f["severity"] == "conflict"}
+    assert {"PA13", "PA14"}.issubset(swp_res)
+
+    # 10. Regression: PB8 replaced fails, legal PB8/PB9->PB6/PB7 passes, USART3_RX Ch3 passes / Ch5 fails
+    pb8_bad = _VALID_F103_IOC.replace("PB8.Signal=I2C1_SCL", "PB8.Signal=GPIO_Output")
+    rc_pb8, out_pb8, _ = _run_cli_from_ioc(tmp_path, capsys, pb8_bad, baseline_text=_VALID_F103_IOC)
+    assert rc_pb8 == 1 and any(
+        f["code"] == "required_signal_removed" for f in out_pb8["data"]["findings"]
+    )
+    legal_mig = (
+        _VALID_F103_IOC.replace("Mcu.Pin4=PB8\nMcu.Pin5=PB9\n", "Mcu.Pin4=PB6\nMcu.Pin5=PB7\n")
+        .replace("Mcu.PinsNb=10", "Mcu.PinsNb=11\nMcu.Pin10=PB8")
+        .replace(
+            "PB8.Signal=I2C1_SCL\nPB9.Signal=I2C1_SDA",
+            "PB6.Signal=I2C1_SCL\nPB7.Signal=I2C1_SDA\nPB8.Signal=GPIO_Output",
+        )
+    )
+    rc_mig, out_mig, _ = _run_cli_from_ioc(tmp_path, capsys, legal_mig, baseline_text=_VALID_F103_IOC)
+    assert rc_mig == 0 and out_mig["data"]["conflict_count"] == 0 and out_mig["data"]["baseline_compared"] is True
+    dma_bad = _VALID_F103_IOC.replace(
+        "Dma.USART3_RX.0.Instance=DMA1_Channel3", "Dma.USART3_RX.0.Instance=DMA1_Channel5"
+    )
+    rc_dma, out_dma, _ = _run_cli_from_ioc(tmp_path, capsys, dma_bad, baseline_text=_VALID_F103_IOC)
+    assert rc_dma == 1 and any(
+        f["code"] == "dma_instance_mismatch" for f in out_dma["data"]["findings"]
+    )
+
+
+
 def test_audit_f4_time_sharing_bypass_unknown_signal_boot0_and_empty_pins(
     tmp_path: Path, capsys
 ) -> None:
