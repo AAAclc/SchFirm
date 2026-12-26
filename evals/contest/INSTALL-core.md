@@ -19,7 +19,7 @@ python -I -B -S scripts/audit_project.py snapshot .
 
 需要 PowerShell、uv 和 Python 3.11+。第一次准备 Python、构建工具或安装依赖时需要可访问的包源或已有缓存。包内不含 SDK、模型、插件、私人固件和离线依赖库。
 
-先对照发布方的 SHA-256 核验 ZIP，用系统解压到**新目录**，在解压目录中打开新的 PowerShell 窗口。已有同名目录请换位置。以下命令只配置本次会话。
+先用 `Get-FileHash -LiteralPath '<ZIP路径>' -Algorithm SHA256` 与发布页或同目录的 `.zip.sha256` 比对，再把 ZIP 解压到**新目录**，在解压目录中打开 PowerShell。包内 `SHA256SUMS` 可用于核对解压后的文件。以下示例使用 Python 3.12，已有 Python 3.11 时可将版本参数改为 3.11。
 
 ```powershell
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
@@ -27,17 +27,19 @@ $env:PYTHONUTF8 = "1"
 if (Test-Path .venv) { throw "请使用新目录" }
 uv venv --python 3.12 .venv
 if ($LASTEXITCODE) { throw "环境创建失败" }
-$wheel = (Get-Item .\schfirm-*.whl).FullName
-uv pip install --python .\.venv\Scripts\python.exe $wheel
+$wheels = @(Get-ChildItem -File -Filter 'schfirm-*.whl')
+if ($wheels.Count -ne 1) { throw "请在仅含一个发行 wheel 的核心包根目录运行" }
+uv pip install --python .\.venv\Scripts\python.exe ($wheels[0].FullName)
 if ($LASTEXITCODE) { throw "安装失败" }
 $env:Path = "$(Resolve-Path .venv\Scripts);$env:Path"
 if ((Get-Command schfirm).Source -ne (Resolve-Path .venv\Scripts\schfirm.exe).Path) { throw "命中了其他版本" }
 .\.venv\Scripts\python.exe -I -X utf8 -c "import importlib.metadata as m, schfirm; print(m.version('schfirm'), schfirm.__file__)"
 schfirm --help
-schfirm doctor --task schematic
+schfirm doctor --task build
+schfirm check-resources --from-ioc skills/schfirm/examples/f103_minimal_modified.ioc --baseline-ioc skills/schfirm/examples/f103_minimal_base.ioc
 ```
 
-版本应与 `manifest.json` 一致，模块位置应在本目录的 `.venv` 下。重开终端后重新设置本窗口的 Path，或直接使用 `.\.venv\Scripts\schfirm.exe`。请在同一环境启动 AI 宿主，明确让它读取 `skills/schfirm/SKILL.md`。安装 wheel 只提供 CLI。若宿主支持指定 Skill 目录，指向解压后的 `skills`。也可选用下方命令为本机 Codex 复制一份，遇同名目录会报错退出，请保留原目录。
+版本应与 `manifest.json` 一致，模块位置应在本目录的 `.venv` 下。环境报告区分可发现工具与缺失工具。资源检查应识别例程芯片并报告零冲突，板级未知项可使结果为 `CONDITIONAL_PASS`。这些查询在缺少 CubeMX 和编译器时也能运行。原生工程的查询环境可另用 `schfirm doctor --task schematic`。重开终端后重新设置本窗口的 Path，或直接使用 `.\.venv\Scripts\schfirm.exe`。请在同一环境启动 AI 宿主，明确让它读取 `skills/schfirm/SKILL.md`。安装 wheel 只提供 CLI。若宿主支持指定 Skill 目录，指向解压后的 `skills`。也可选用下方命令为本机 Codex 复制一份，遇同名目录会报错退出，请保留原目录。
 
 ```powershell
 .\.venv\Scripts\python.exe -I -X utf8 -c "import pathlib, shutil; shutil.copytree('skills/schfirm', pathlib.Path.home()/'.codex/skills/schfirm')"

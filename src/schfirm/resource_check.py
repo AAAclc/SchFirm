@@ -1,7 +1,7 @@
 """轻量级确定性 MCU 资源冲突校验器（M2 §2.1 & P0-3）.
 
 设计边界：
-1. 仅对已核验官方手册约束的芯片提供精确规则核对（当前已核验：STM32F103C8T6，依据 ST RM0008 & DS5319）；
+1. 仅对已按官方手册核对的具体芯片封装及资源子集提供规则；
 2. 未经核验的芯片绝不自动继承相似型号规则，一律返回 BLOCKED 与明确覆盖缺口；
 3. 统一校验独立 GPIO、EXTI、外设引脚与软件片选的封装合法性；
 4. 同一外设实例在同一启用时段内的多条拆分声明先合并再做整组复用校验，杜绝拆分绕过；
@@ -174,11 +174,60 @@ STM32F103CBT6_PROFILE: dict[str, Any] = {
     "identity_aliases": {"STM32F103CBT6", "STM32F103CBTx"},
 }
 
+# DS10314 Rev 8 表 8（封装）、表 9（AF）；RM0383 Rev 4 表 27/28（DMA）。
+STM32F411CEU6_PROFILE: dict[str, Any] = {
+    "mcu": "STM32F411CEU6",
+    "identity_aliases": {"STM32F411CEU6", "STM32F411CEUx"},
+    "family": "STM32F4",
+    "package": "UFQFPN48",
+    "wildcard_names": {"STM32F411C(C-E)Ux"},
+    "reference_manual": (
+        "ST DS10314 Rev 8 Tables 2, 8–9 & RM0383 Rev 4 (§7.2.3–6 EXTI, "
+        "§8.3–8.4 GPIO AF, §9.3.3 Tables 27–28 DMA)"
+    ),
+    "valid_gpio_pins": {
+        *(f"PA{i}" for i in range(16)),
+        *(f"PB{i}" for i in range(16) if i != 11),
+        "PC13", "PC14", "PC15", "PH0", "PH1",
+    },
+    "debug_swd_pin_signals": {"PA13": "SYS_JTMS-SWDIO", "PA14": "SYS_JTCK-SWCLK"},
+    "present_peripherals": {
+        "USART1", "USART2", "USART6", "I2C1", "I2C2", "I2C3", "ADC1",
+        *(f"SPI{i}" for i in range(1, 6)),
+        *(f"TIM{i}" for i in (1, 2, 3, 4, 5, 9, 10, 11)),
+    },
+    "alternate_pins": {
+        "USART1": {"TX": {"PA9", "PA15", "PB6"}, "RX": {"PA10", "PB3", "PB7"}},
+        "USART2": {"TX": {"PA2"}, "RX": {"PA3"}},
+        "USART6": {"TX": {"PA11"}, "RX": {"PA12"}},
+        "I2C1": {"SCL": {"PB6", "PB8"}, "SDA": {"PB7", "PB9"}},
+        "SPI1": {
+            "NSS": {"PA4", "PA15"}, "SCK": {"PA5", "PB3"},
+            "MISO": {"PA6", "PB4"}, "MOSI": {"PA7", "PB5"},
+        },
+        "TIM3": {"CH1": {"PA6", "PB4"}, "CH2": {"PA7", "PB5"}, "CH3": {"PB0"}, "CH4": {"PB1"}},
+    },
+    "dma_stream_requests": {
+        "USART1_RX": {"DMA2_Stream2": 4, "DMA2_Stream5": 4},
+        "USART1_TX": {"DMA2_Stream7": 4},
+        "USART2_RX": {"DMA1_Stream5": 4, "DMA1_Stream7": 6},
+        "USART2_TX": {"DMA1_Stream6": 4},
+        "USART6_RX": {"DMA2_Stream1": 5, "DMA2_Stream2": 5},
+        "USART6_TX": {"DMA2_Stream6": 5, "DMA2_Stream7": 5},
+        "I2C1_RX": {"DMA1_Stream0": 1, "DMA1_Stream5": 1},
+        "I2C1_TX": {"DMA1_Stream1": 0, "DMA1_Stream6": 1, "DMA1_Stream7": 1},
+        "SPI1_RX": {"DMA2_Stream0": 3, "DMA2_Stream2": 3},
+        "SPI1_TX": {"DMA2_Stream2": 2, "DMA2_Stream3": 3, "DMA2_Stream5": 3},
+    },
+}
+
 VERIFIED_MCU_PROFILES: dict[str, dict[str, Any]] = {
     "STM32F103C8T6": STM32F103C8T6_PROFILE,
     "STM32F103C8Tx": STM32F103C8T6_PROFILE,
     "STM32F103CBT6": STM32F103CBT6_PROFILE,
     "STM32F103CBTx": STM32F103CBT6_PROFILE,
+    "STM32F411CEU6": STM32F411CEU6_PROFILE,
+    "STM32F411CEUx": STM32F411CEU6_PROFILE,
 }
 
 
@@ -340,6 +389,49 @@ def _parse_signal_pin_mapping(
     return sig_to_pins, key_collisions
 
 
+def _check_dma_stream(
+    res: ResourceCheckResult,
+    stream_requests: dict[str, dict[str, int]],
+    request: str,
+    dma_req: dict[str, Any],
+    reference: str,
+) -> str | None:
+    routes = stream_requests.get(request)
+    raw_stream = _norm_opt_str(dma_req.get("instance"))
+    match = re.fullmatch(r"DMA([12])_Stream([0-7])", raw_stream or "", re.IGNORECASE)
+    stream = f"DMA{match[1]}_Stream{match[2]}" if match else None
+    if routes is None:
+        res.coverage_gaps.append(f"DMA 请求 '{request}' 不在 {res.mcu} 已核验 Stream 映射表中。")
+    if raw_stream is None:
+        res.coverage_gaps.append(f"DMA 请求 '{request}' 缺少物理 Stream 的 Instance，无法确认路由。")
+    elif stream is None or (routes is not None and stream not in routes):
+        res.findings.append(
+            ResourceFinding(
+                code="dma_instance_mismatch",
+                severity="conflict",
+                resource=f"{request}={raw_stream}",
+                detail=f"DMA 请求 '{request}' 的 Stream 分配无效（已核验路由：{routes or {}}）。",
+                evidence_ref=reference,
+            )
+        )
+    elif routes is not None and dma_req.get("channel") is not None:
+        channel = str(dma_req["channel"]).strip().upper().removeprefix("DMA_CHANNEL_")
+        if channel != str(routes[stream]):
+            res.findings.append(
+                ResourceFinding(
+                    code="dma_mux_channel_mismatch",
+                    severity="conflict",
+                    resource=f"{request}={stream}",
+                    detail=(
+                        f"DMA 请求 '{request}' 在 {stream} 的选择号应为 {routes[stream]}，"
+                        f"实际为 '{dma_req['channel']}'。"
+                    ),
+                    evidence_ref=reference,
+                )
+            )
+    return stream
+
+
 def check_mcu_resources(spec: dict[str, Any]) -> ResourceCheckResult:
     """对明确的资源分配字典执行确定性冲突核查（统一封装校验 + 同实例合并校验）."""
     mcu = str(spec.get("mcu") or "").strip()
@@ -362,8 +454,11 @@ def check_mcu_resources(spec: dict[str, Any]) -> ResourceCheckResult:
     )
     ref = profile["reference_manual"]
     valid_pins: set[str] = profile["valid_gpio_pins"]
-    pin_groups: dict[str, list[dict[str, str]]] = profile["peripheral_pin_groups"]
-    dma_map: dict[str, str] = profile["dma1_requests"]
+    pin_groups: dict[str, list[dict[str, str]]] = profile.get("peripheral_pin_groups", {})
+    alternate_pins: dict[str, dict[str, set[str]]] = profile.get("alternate_pins", {})
+    present_peripherals: set[str] = profile.get("present_peripherals", set())
+    dma_map: dict[str, str] = profile.get("dma1_requests", {})
+    stream_requests: dict[str, dict[str, int]] = profile.get("dma_stream_requests", {})
 
     pin_owners: dict[str, list[dict[str, Any]]] = {}
     seen_finding_keys: set[tuple[str, str, str]] = set()
@@ -578,7 +673,35 @@ def check_mcu_resources(spec: dict[str, Any]) -> ResourceCheckResult:
                     )
                 )
 
-            if pname in pin_groups:
+            if pname in alternate_pins:
+                if not merged_pins:
+                    unverified_empty_periphs.append(pname)
+                    gap_msg = f"外设 '{pname}' 缺少硬件引脚映射，未能核查逐脚复用。"
+                    if gap_msg not in res.coverage_gaps:
+                        res.coverage_gaps.append(gap_msg)
+                    continue
+                if has_signal_conflict:
+                    continue
+                pin_options = alternate_pins[pname]
+                for sig, pin in merged_pins.items():
+                    allowed = pin_options.get(sig)
+                    if allowed is None:
+                        gap_msg = f"信号 '{pname}.{sig}' 未纳入 {profile['mcu']} 已核验 AF 子集。"
+                        if gap_msg not in res.coverage_gaps:
+                            res.coverage_gaps.append(gap_msg)
+                    elif pin in valid_pins and pin not in allowed:
+                        _add_unique_finding(
+                            ResourceFinding(
+                                code="illegal_peripheral_pin_af",
+                                severity="conflict",
+                                resource=f"{pname}.{sig}",
+                                detail=f"{pin} 无 {pname}.{sig} 复用，合法引脚为 {sorted(allowed)}。",
+                                evidence_ref=ref,
+                            )
+                        )
+                if merged_pins.keys() <= pin_options.keys():
+                    checked_hw_periphs.append(pname)
+            elif pname in pin_groups:
                 if not merged_pins:
                     unverified_empty_periphs.append(pname)
                     gap_msg = f"外设 '{pname}' 未声明任何硬件引脚映射（pins 为空），未能核查其复用方案。"
@@ -627,7 +750,7 @@ def check_mcu_resources(spec: dict[str, Any]) -> ResourceCheckResult:
                     )
             elif kind in ("software", "custom_gpio"):
                 pin_only_custom_periphs.append(pname)
-            elif _STD_PERIPH_PREFIX_RE.match(pname):
+            elif _STD_PERIPH_PREFIX_RE.match(pname) and pname not in present_peripherals:
                 _add_unique_finding(
                     ResourceFinding(
                         code="unsupported_peripheral_on_mcu",
@@ -704,15 +827,20 @@ def check_mcu_resources(spec: dict[str, Any]) -> ResourceCheckResult:
                         )
                     )
 
-    # 3. DMA1 固定通道争用核查（仅检查 enabled=True 的请求，完整保留 time_shared_group/slot）
+    # 3. F1 按固定通道、F4 按物理 Stream 核查争用，均保留分时槽。
+    dma_exclusive = _same_instance_mutually_exclusive if stream_requests else _is_mutually_exclusive
     dma_owners: dict[str, list[dict[str, Any]]] = {}
     for dma_req in spec.get("dma", []):
         if dma_req.get("enabled", True) is False:
             continue
         req_name = str(dma_req.get("request") or "").strip()
-        channel = dma_map.get(req_name)
-        if channel is None:
+        if stream_requests:
+            channel = _check_dma_stream(res, stream_requests, req_name, dma_req, ref)
+        else:
+            channel = dma_map.get(req_name)
+        if channel is None and not stream_requests:
             res.coverage_gaps.append(f"DMA 请求 '{req_name}' 不在 {profile['mcu']} DMA1 已核验映射表中。")
+        if channel is None:
             continue
         dma_owners.setdefault(channel, []).append(
             {
@@ -727,16 +855,17 @@ def check_mcu_resources(spec: dict[str, Any]) -> ResourceCheckResult:
             continue
         for i in range(len(owners)):
             for j in range(i + 1, len(owners)):
-                if not _is_mutually_exclusive(owners[i], owners[j]):
+                if not dma_exclusive(owners[i], owners[j]):
                     d_a, d_b = sorted((owners[i]["owner"], owners[j]["owner"]))
                     _add_unique_finding(
                         ResourceFinding(
-                            code="dma_channel_conflict",
+                            code="dma_stream_conflict" if stream_requests else "dma_channel_conflict",
                             severity="conflict",
                             resource=ch,
                             detail=(
                                 f"{ch} 同时被已启用的 '{d_a}' 与 '{d_b}' 争用"
-                                "（STM32F103 DMA1 为固定请求通道映射）。"
+                                + ("（不同选择号也共用同一个物理 Stream）。" if stream_requests
+                                   else "（STM32F103 DMA1 为固定请求通道映射）。")
                             ),
                             evidence_ref=ref,
                         )
@@ -857,7 +986,7 @@ def check_mcu_resources(spec: dict[str, Any]) -> ResourceCheckResult:
         "unverified_empty_peripherals": sorted(set(unverified_empty_periphs)),
         "pin_only_custom_peripherals": sorted(set(pin_only_custom_periphs)),
         "checked_gpios": checked_gpios,
-        "checked_dma_channels": sorted(dma_owners.keys()),
+        ("checked_dma_streams" if stream_requests else "checked_dma_channels"): sorted(dma_owners),
         "checked_exti_lines": [f"EXTI{k}" for k in sorted(exti_owners.keys())],
         "unchecked_aspects": [
             "电气驱动能力、PCB 走线阻抗、实时中断延迟与外接模块实际贴装状态需另行复核"
@@ -1182,17 +1311,22 @@ def _extract_ioc_model(
             if sig_clean:
                 pin_signals.append((raw_pin, pad, sig_clean, ln))
 
-    # Extract DMA requests and declared instances
+    # Extract DMA requests and declared instances/selectors.
     dma_reqs: dict[int, str] = {}
     dma_instances: dict[tuple[str, int], str] = {}
+    dma_channels: dict[tuple[str, int], str] = {}
     for k, v in last_map.items():
         m_req = _IOC_DMA_REQ_RE.fullmatch(k)
         if m_req and v.strip():
             dma_reqs[int(m_req.group(1))] = v.strip()
             continue
         m_p = _IOC_DMA_PARAM_RE.fullmatch(k)
-        if m_p and m_p.group(3) == "Instance" and v.strip():
-            dma_instances[(m_p.group(1), int(m_p.group(2)))] = v.strip()
+        if m_p:
+            request_key = (m_p.group(1), int(m_p.group(2)))
+            if m_p.group(3) == "Instance" and v.strip():
+                dma_instances[request_key] = v.strip()
+            elif m_p.group(3) == "Channel":
+                dma_channels[request_key] = v.strip()
 
     return {
         "by_key_all": by_key_all,
@@ -1203,6 +1337,7 @@ def _extract_ioc_model(
         "virtual_pins": sorted(set(virtual_pins)),
         "dma_reqs": dma_reqs,
         "dma_instances": dma_instances,
+        "dma_channels": dma_channels,
     }
 
 
@@ -1328,13 +1463,29 @@ def check_mcu_resources_from_ioc(
         )
 
     peripherals, gpios, extis, cand_bindings, extra_gaps = _resolve_pin_bindings(cand_model)
+    dma_uses_streams = bool(profile.get("dma_stream_requests"))
+    if profile.get("present_peripherals"):
+        bound_instances = {p["instance"] for p in peripherals}
+        peripherals.extend(
+            {"instance": name, "pins": {}}
+            for name in sorted(cand_model["declared_ips"] - bound_instances)
+            if _STD_PERIPH_PREFIX_RE.fullmatch(name)
+        )
+    # Stream routing in IOC uses the same verifier as structured allocations.
+    dma_streams = [
+        {
+            "request": request,
+            "instance": cand_model["dma_instances"].get((request, index)),
+            "channel": cand_model["dma_channels"].get((request, index)),
+        }
+        for index, request in sorted(cand_model["dma_reqs"].items())
+    ] if dma_uses_streams else []
     spec: dict[str, Any] = {
         "mcu": profile["mcu"],
         "peripherals": peripherals,
         "gpios": gpios,
         "exti": extis,
-        # DMA is validated directly below to preserve IOC declared Instance values.
-        "dma": [],
+        "dma": dma_streams,
     }
     res = check_mcu_resources(spec)
     res.mcu_identity = identity
@@ -1369,11 +1520,23 @@ def check_mcu_resources_from_ioc(
             )
         )
 
-    # 2. Exact per-pin SWD debug pin protection (PA13=SYS_JTMS-SWDIO, PA14=SYS_JTCK-SWCLK on verified F103)
+    # 2. Exact per-pin SWD debug protection for the selected profile.
     swd_pin_signals: dict[str, str] = profile.get("debug_swd_pin_signals", {})
     cand_signals_by_pad: dict[str, list[str]] = {}
     for _raw_pin, pad, sig_val, _ln in cand_model["pin_signals"]:
         cand_signals_by_pad.setdefault(pad, []).append(sig_val)
+        if profile.get("present_peripherals"):
+            exti_signal = _IOC_EXTI_SIG_RE.fullmatch(sig_val)
+            if exti_signal and int(exti_signal[1]) != _exti_line_of(pad):
+                res.findings.append(
+                    ResourceFinding(
+                        code="exti_pin_line_mismatch",
+                        severity="conflict",
+                        resource=pad,
+                        detail=f"{pad} 只能映射到 EXTI{_exti_line_of(pad)}，实际信号为 {sig_val}。",
+                        evidence_ref=ref,
+                    )
+                )
     for swd_pin, expected_sig in sorted(swd_pin_signals.items()):
         assigned = cand_signals_by_pad.get(swd_pin, [])
         if not assigned:
@@ -1405,55 +1568,56 @@ def check_mcu_resources_from_ioc(
                     )
                 )
 
-    # 3. DMA single-request instance validation + channel conflict check
-    dma_map: dict[str, str] = profile["dma1_requests"]
-    declared_ch_owners: dict[str, list[str]] = {}
-    checked_dma_channels: set[str] = set()
-    for idx, req_name in sorted(cand_model["dma_reqs"].items()):
-        declared_inst = cand_model["dma_instances"].get((req_name, idx), "").strip()
-        expected_ch = dma_map.get(req_name)
-        if expected_ch is None:
-            res.coverage_gaps.append(
-                f"DMA 请求 '{req_name}' 不在 {profile['mcu']} 已核验 DMA1 映射表中。"
-            )
+    # 3. F1 fixed channels also check the explicit IOC Instance.
+    if not dma_uses_streams:
+        dma_map: dict[str, str] = profile["dma1_requests"]
+        declared_ch_owners: dict[str, list[str]] = {}
+        checked_dma_channels: set[str] = set()
+        for idx, req_name in sorted(cand_model["dma_reqs"].items()):
+            declared_inst = cand_model["dma_instances"].get((req_name, idx), "").strip()
+            expected_ch = dma_map.get(req_name)
+            if expected_ch is None:
+                res.coverage_gaps.append(
+                    f"DMA 请求 '{req_name}' 不在 {profile['mcu']} 已核验 DMA1 映射表中。"
+                )
+                if declared_inst:
+                    declared_ch_owners.setdefault(declared_inst, []).append(req_name)
+                continue
             if declared_inst:
+                checked_dma_channels.add(declared_inst)
                 declared_ch_owners.setdefault(declared_inst, []).append(req_name)
-            continue
-        if declared_inst:
-            checked_dma_channels.add(declared_inst)
-            declared_ch_owners.setdefault(declared_inst, []).append(req_name)
-            if declared_inst.upper() != expected_ch.upper():
+                if declared_inst.upper() != expected_ch.upper():
+                    res.findings.append(
+                        ResourceFinding(
+                            code="dma_instance_mismatch",
+                            severity="conflict",
+                            resource=f"{req_name}={declared_inst}",
+                            detail=(
+                                f"DMA 请求 '{req_name}' 在 .ioc 中声明为 {declared_inst}，"
+                                f"但 {profile['mcu']} 官方固定映射为 {expected_ch}。"
+                            ),
+                            evidence_ref=ref,
+                        )
+                    )
+            else:
+                checked_dma_channels.add(expected_ch)
+                declared_ch_owners.setdefault(expected_ch, []).append(req_name)
+
+        for ch, owners in sorted(declared_ch_owners.items()):
+            if len(owners) > 1:
+                unique_owners = sorted(owners)
                 res.findings.append(
                     ResourceFinding(
-                        code="dma_instance_mismatch",
+                        code="dma_channel_conflict",
                         severity="conflict",
-                        resource=f"{req_name}={declared_inst}",
+                        resource=ch,
                         detail=(
-                            f"DMA 请求 '{req_name}' 在 .ioc 中声明为 {declared_inst}，"
-                            f"但 {profile['mcu']} 官方固定映射为 {expected_ch}。"
+                            f"{ch} 同时被多个 DMA 请求争用：{', '.join(unique_owners)}。"
                         ),
                         evidence_ref=ref,
                     )
                 )
-        else:
-            checked_dma_channels.add(expected_ch)
-            declared_ch_owners.setdefault(expected_ch, []).append(req_name)
-
-    for ch, owners in sorted(declared_ch_owners.items()):
-        if len(owners) > 1:
-            unique_owners = sorted(owners)
-            res.findings.append(
-                ResourceFinding(
-                    code="dma_channel_conflict",
-                    severity="conflict",
-                    resource=ch,
-                    detail=(
-                        f"{ch} 同时被多个 DMA 请求争用：{', '.join(unique_owners)}。"
-                    ),
-                    evidence_ref=ref,
-                )
-            )
-    res.checked_scope["checked_dma_channels"] = sorted(checked_dma_channels)
+        res.checked_scope["checked_dma_channels"] = sorted(checked_dma_channels)
     res.checked_scope["virtual_pins"] = cand_model["virtual_pins"]
 
     # 4. Baseline validation & reassignment check (required_signal_removed & same-MCU check)

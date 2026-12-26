@@ -4,9 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
+import runpy
+import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "evals/contest/fixtures"
@@ -164,67 +169,67 @@ def test_frozen_public_inputs() -> None:
         assert hashlib.sha256((ROOT / src).read_bytes()).hexdigest() == digest, src
 
 
-def test_build_core_rejects_missing_tampered_and_extra_skill_files(tmp_path: Path) -> None:
-    """P0-01：打包器必须拒绝遗漏脚本、篡改摘要和夹带未审查文件三类异常."""
-    import importlib.util
-    import shutil
+@pytest.mark.parametrize(
+    ("fault", "reason"),
+    [
+        ("missing_script", "core list"),
+        ("tampered_payload", "Unexpected contents"),
+        ("extra_skill_file", "core list"),
+        ("missing_manifest_script", "manifest.json core.standalone_scripts"),
+        ("misclassified_manifest_files", "manifest.json core.references"),
+        ("overlapping_checksum", "overlapping reviewed inputs"),
+    ],
+)
+def test_build_core_rejects_invalid_release_inputs(tmp_path: Path, fault: str, reason: str) -> None:
+    """Both release modes take their Skill layout and checksums from the same reviewed inputs."""
+    dest = tmp_path / "source"
+    index = dest / "evals/contest/fixtures/inputs.json"
+    manifest_path = dest / "manifest.json"
+    for rel in (
+        "pyproject.toml",
+        "LICENSE",
+        "THIRD_PARTY_NOTICES.md",
+        "manifest.json",
+        "evals/contest/INSTALL-core.md",
+        "evals/contest/fixtures/inputs.json",
+    ):
+        target = dest / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / rel, target)
+    shutil.copytree(ROOT / "skills/schfirm", dest / "skills/schfirm")
+    reviewed = json.loads(index.read_bytes())
+    packaged_inputs = set(reviewed["sha256"]) | set(reviewed["review_sha256"])
+    for rel in sorted(packaged_inputs - set(reviewed["core"])):
+        target = dest / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / rel, target)
+    script = "skills/schfirm/scripts/audit_project.py"
 
-    def _stage_copy(dest: Path) -> Path:
-        for rel in (
-            "pyproject.toml",
-            "LICENSE",
-            "THIRD_PARTY_NOTICES.md",
-            "manifest.json",
-            "evals/contest/INSTALL-core.md",
-            "evals/contest/fixtures/inputs.json",
-        ):
-            tgt = dest / rel
-            tgt.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(ROOT / rel, tgt)
-        shutil.copytree(ROOT / "skills/schfirm", dest / "skills/schfirm")
-        return dest
+    if fault == "missing_script":
+        (dest / script).unlink()
+    elif fault == "tampered_payload":
+        with (dest / script).open("ab") as f:
+            f.write(b"\n# tampered\n")
+    elif fault == "extra_skill_file":
+        (dest / "skills/schfirm/scripts/unreviewed_extra.py").write_text("x = 1\n", encoding="utf-8")
+    elif fault in {"missing_manifest_script", "misclassified_manifest_files"}:
+        manifest = json.loads(manifest_path.read_bytes())
+        core = manifest["core"]
+        if fault == "missing_manifest_script":
+            core["standalone_scripts"].remove(script)
+        else:
+            refs = core["references"]
+            scripts = core["standalone_scripts"]
+            refs[0], scripts[0] = scripts[0], refs[0]
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    else:
+        reviewed = json.loads(index.read_bytes())
+        reviewed["review_sha256"][script] = reviewed["sha256"][script]
+        index.write_text(json.dumps(reviewed), encoding="utf-8")
 
-    spec = importlib.util.spec_from_file_location("schfirm_build_core_test", ROOT / "tools/build_core.py")
-    assert spec and spec.loader
-    orig_dont_write = sys.dont_write_bytecode
-    sys.dont_write_bytecode = True
-    try:
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-    finally:
-        sys.dont_write_bytecode = orig_dont_write
-
-    saved_root = mod.ROOT
-    try:
-        # 1. Missing script -> ValueError
-        d_miss = _stage_copy(tmp_path / "missing_script")
-        (d_miss / "skills/schfirm/scripts/audit_project.py").unlink()
-        mod.ROOT = d_miss
-        try:
-            mod.build(tmp_path / "out_miss", skill_only=True)
-            raise AssertionError("expected ValueError for missing script")
-        except ValueError as exc:
-            assert "core list" in str(exc)
-
-        # 2. Tampered digest -> ValueError
-        d_tamper = _stage_copy(tmp_path / "tampered")
-        sc = d_tamper / "skills/schfirm/scripts/audit_project.py"
-        sc.write_bytes(sc.read_bytes() + b"\n# tampered\n")
-        mod.ROOT = d_tamper
-        try:
-            mod.build(tmp_path / "out_tamper", skill_only=True)
-            raise AssertionError("expected ValueError for tampered digest")
-        except ValueError as exc:
-            assert "Unexpected contents" in str(exc)
-
-        # 3. Extra unreviewed file -> ValueError
-        d_extra = _stage_copy(tmp_path / "extra_file")
-        (d_extra / "skills/schfirm/scripts/unreviewed_extra.py").write_text("x = 1\n", encoding="utf-8")
-        mod.ROOT = d_extra
-        try:
-            mod.build(tmp_path / "out_extra", skill_only=True)
-            raise AssertionError("expected ValueError for extra unreviewed file")
-        except ValueError as exc:
-            assert "core list" in str(exc)
-    finally:
-        mod.ROOT = saved_root
+    build = runpy.run_path(str(ROOT / "tools/build_core.py"))["build"]
+    build.__globals__["ROOT"] = dest
+    for skill_only in (True, False):
+        with pytest.raises(ValueError, match=re.escape(reason)):
+            build(tmp_path / "release", skill_only=skill_only)
+    assert not (tmp_path / "release").exists()

@@ -22,6 +22,7 @@ import time
 import xml.etree.ElementTree as ET
 import zipfile
 from collections.abc import Iterator
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +36,7 @@ from _cubemx_e2e_helpers import (
     collect_measured_build_fingerprint,
     copy_deps_to_isolated_root,
     isolated_cube_home,
+    read_ioc_versions,
     tree_integrity_signature,
 )
 
@@ -258,12 +260,7 @@ def _run_cubemx_generate(
     parse_rc, parse_rep, _ = _run_py(AUDIT_PROJ, *parse_args)
     log_report_file.write_text(json.dumps(parse_rep, indent=2), encoding="utf-8")
 
-    # Verify IOC version metadata after generation
-    ioc_meta: dict[str, str] = {}
-    for ln in ioc.read_text(encoding="utf-8", errors="replace").splitlines():
-        for k in ("MxCube.Version", "MxDb.Version", "ProjectManager.FirmwarePackage"):
-            if ln.startswith(f"{k}="):
-                ioc_meta[k] = ln.split("=", 1)[1].strip()
+    ioc_meta = read_ioc_versions(ioc) if ioc.is_file() else {}
 
     return {
         "rc": rc,
@@ -470,7 +467,40 @@ def _disasm_symbol(arm_gcc: dict[str, Path], elf_path: Path, symbol: str) -> str
         errors="replace",
         check=True,
     )
-    return proc.stdout
+    body = "\n".join(
+        line for line in proc.stdout.splitlines() if re.match(r"^\s*[0-9a-f]+:\s", line)
+    )
+    assert body, f"Missing instructions for {symbol}"
+    return body
+
+
+def _thumb_instructions(disassembly: str) -> list[str]:
+    return [
+        " ".join(re.sub(r"^\s*[0-9a-f]+:\s+(?:[0-9a-f]{4,8}\s+)+", "", line).split("@", 1)[0].split())
+        for line in disassembly.splitlines()
+    ]
+
+
+def _has_immediate_store(disassembly: str, value: int, offset: int) -> bool:
+    instructions = _thumb_instructions(disassembly)
+    for move, store in pairwise(instructions):
+        reg = re.fullmatch(rf"mov(?:s|w|\.w)? (r\d+), #{value}", move)
+        if reg and re.fullmatch(rf"str(?:\.w)? {reg[1]}, \[r\d+, #{offset}\]", store):
+            return True
+    return False
+
+
+def _has_led_level(disassembly: str, level: int) -> bool:
+    instructions = _thumb_instructions(disassembly)
+    for i, insn in enumerate(instructions):
+        if not re.fullmatch(r"bl(?:\.w)? \S+ <HAL_GPIO_WritePin>", insn):
+            continue
+        args = instructions[max(0, i - 5):i]
+        if any(re.fullmatch(r"mov(?:s|w|\.w)? r1, #8192", arg) for arg in args) and any(
+            re.fullmatch(rf"mov(?:s|w|\.w)? r2, #{level}", arg) for arg in args
+        ):
+            return True
+    return False
 
 
 def _assert_pre_generation_gate(
@@ -499,10 +529,88 @@ def _assert_honest_gen_status(log_rep: dict[str, Any]) -> str:
     assert st in ("PASS", "CONDITIONAL_PASS"), log_rep
     ce_err = int(log_rep["diagnostics"]["code_engine_errors"])
     opt_err = int(log_rep["diagnostics"]["optional_message_errors"]["total"])
-    if ce_err > 0 or opt_err > 0:
+    other_err = int(log_rep["diagnostics"]["other_errors"])
+    if ce_err > 0 or opt_err > 0 or other_err > 0:
         assert st == "CONDITIONAL_PASS", f"Unexplained errors ({ce_err}/{opt_err}) must not upgrade to PASS"
     assert log_rep["generated_records"]["source_header_count"] >= 1
     return st
+
+
+def _generation_evidence(gen: dict[str, Any]) -> dict[str, Any]:
+    log = gen["log_report"]
+    return {
+        "process_exit_code": gen["rc"],
+        "timed_out": gen["timed_out"],
+        "status": log["status"],
+        "provenance": log.get("provenance"),
+        "app_version": log.get("app_version"),
+        "generation_dbs": log.get("generation_dbs"),
+        "db_trace": log.get("db_trace_dedup"),
+        "versions": gen["ioc_meta"],
+        "diagnostics": log.get("diagnostics"),
+        "failure_reasons": log.get("failure_reasons"),
+    }
+
+
+def _require_generation(gen: dict[str, Any], expected_versions: dict[str, str]) -> str:
+    result = _generation_evidence(gen)
+    assert gen["rc"] == 0 and not gen["timed_out"], result
+    assert gen["ioc_meta"] == expected_versions, result
+    assert gen["log_report"]["generation_dbs"] == [expected_versions["MxDb.Version"]], result
+    return _assert_honest_gen_status(gen["log_report"])
+
+
+def _assert_preserved_user_code(comparison: dict[str, Any]) -> None:
+    user = comparison["user_code"]
+    assert user["before_count"] == user["after_count"] == user["preserved_exact_count"] == 160
+    assert comparison["protected_dir_changes"] == []
+
+
+@pytest.fixture
+def audited_control(
+    guarded_balance_zip: Path,
+    cubemx_bundle: dict[str, Path],
+    cubemx_db_150: Path,
+    cubemx_fw_f1_186: Path,
+    isolated_cube_deps: tuple[Path, Path],
+    tmp_path_factory: pytest.TempPathFactory,
+    _isolated_deps_store: dict[str, Any],
+) -> dict[str, Any]:
+    """Share a verified, pre-build A tree. Every change test still gets its own new inputs."""
+    cached = _isolated_deps_store.get("control")
+    if cached is not None:
+        return cached
+
+    control_root = tmp_path_factory.mktemp("balance_control")
+    ref = _extract_copy(guarded_balance_zip, control_root / "ref")
+    control = _extract_copy(guarded_balance_zip, control_root / "A")
+    versions = read_ioc_versions(ref / "PID_Project_Balance_Car.ioc")
+    assert versions == {
+        "MxCube.Version": "6.15.0",
+        "MxDb.Version": "DB.6.0.150",
+        "ProjectManager.FirmwarePackage": "STM32Cube FW_F1 V1.8.6",
+    }
+    gen = _run_cubemx_generate(
+        control, cubemx_bundle, cubemx_db_150, cubemx_fw_f1_186, control_root / "mx_A",
+        mode="control", run_id="control-A", isolated_deps=isolated_cube_deps,
+    )
+    summary = _generation_evidence(gen)
+    _record_evidence("control_A_generation", summary)
+    status = _require_generation(gen, versions)
+    rc, cmp, _ = _run_py(
+        AUDIT_PROJ, "compare-projects", ref, control, "--mode", "control",
+        "--log-report", gen["log_report_file"],
+    )
+    assert rc == 0 and cmp["status"] == status, cmp
+    _assert_preserved_user_code(cmp)
+    diff = cmp["file_diff"]
+    assert diff["added"] == diff["removed"] == []
+    assert set(diff["changed"]) <= {
+        ".cproject", ".settings/language.settings.xml", "PID_Project_Balance_Car.ioc"
+    }
+    cached = {"path": control, "gen": gen, "comparison": cmp, "versions": versions}
+    _isolated_deps_store["control"] = cached
+    return cached
 
 
 @pytest.mark.cubemx_e2e
@@ -512,6 +620,7 @@ def test_e2e_control_c01_usart3_c09_compat_c10_repeat(
     cubemx_db_150: Path,
     cubemx_fw_f1_186: Path,
     isolated_cube_deps: tuple[Path, Path],
+    audited_control: dict[str, Any],
     arm_gcc_toolchain: dict[str, Path],
     gnu_make_bin: Path,
     tmp_path: Path,
@@ -519,7 +628,7 @@ def test_e2e_control_c01_usart3_c09_compat_c10_repeat(
     """Control (ref/rawA/fullA) + C01 (USART3 9600->57600) + C09 (6.15.0 compat) + C10 (repeat)."""
     # 0. Environment capture + preflight on untouched reference copy
     env_rc, env_rep, env_raw = _run_py(
-        CHECK_ENV, "--target-db", "DB.6.0.150", "--target-fw", "STM32Cube FW_F1 V1.8.6"
+        CHECK_ENV, "--cubemx", cubemx_bundle["exe"], "--target-db", "DB.6.0.150", "--target-fw", "STM32Cube FW_F1 V1.8.6"
     )
     assert env_rc == 0
     env_json = tmp_path / "env.json"
@@ -545,40 +654,13 @@ def test_e2e_control_c01_usart3_c09_compat_c10_repeat(
     )
     assert ref_build["rc"] == 0 and ref_build["bin_sha256"] is not None
 
-    # 1. Control group A: regenerate unmodified 9600 .ioc
-    a_dir = _extract_copy(guarded_balance_zip, tmp_path / "group_A")
-    # Save untouched pre-build copy of original for compare-projects
+    # Reuse the validated pre-build A tree. Build only its separate copies.
+    a_dir = audited_control["path"]
+    gen_a = audited_control["gen"]
+    cmp_ctrl = audited_control["comparison"]
     orig_snap_dir = _extract_copy(guarded_balance_zip, tmp_path / "orig_clean")
-    gen_a = _run_cubemx_generate(
-        a_dir, cubemx_bundle, cubemx_db_150, cubemx_fw_f1_186, tmp_path / "mx_A",
-        mode="control", run_id="control-A", isolated_deps=isolated_cube_deps,
-    )
-    assert gen_a["rc"] == 0 and not gen_a["timed_out"]
-    assert gen_a["ioc_meta"] == {
-        "MxCube.Version": "6.15.0",
-        "MxDb.Version": "DB.6.0.150",
-        "ProjectManager.FirmwarePackage": "STM32Cube FW_F1 V1.8.6",
-    }
-    log_a = gen_a["log_report"]
-    st_a = _assert_honest_gen_status(log_a)
-    assert log_a["db_trace_dedup"][-1] == "DB.6.0.150"
-    mx_app_ver = log_a.get("app_version")
-    assert isinstance(mx_app_ver, str) and mx_app_ver and mx_app_ver != "6.15.0", log_a
-
-    # Compare orig -> A in control mode BEFORE building
-    cmp_ctrl_rc, cmp_ctrl, _ = _run_py(
-        AUDIT_PROJ, "compare-projects", orig_snap_dir, a_dir,
-        "--mode", "control", "--log-report", gen_a["log_report_file"],
-    )
-    assert cmp_ctrl_rc == 0 and cmp_ctrl["status"] == st_a
-    assert cmp_ctrl["user_code"]["before_count"] == 160
-    assert cmp_ctrl["user_code"]["after_count"] == 160
-    assert cmp_ctrl["user_code"]["missing"] == []
-    assert cmp_ctrl["user_code"]["modified"] == []
-    assert cmp_ctrl["protected_dir_changes"] == []
-    assert set(cmp_ctrl["file_diff"]["changed"]) <= {
-        ".cproject", ".settings/language.settings.xml", "PID_Project_Balance_Car.ioc"
-    }
+    mx_app_ver = gen_a["log_report"]["app_version"]
+    assert isinstance(mx_app_ver, str) and mx_app_ver and mx_app_ver != "6.15.0"
 
     # Build rawA (without .ld fix) -> must fail link on original absolute path with 35/35 compiled
     raw_a_dir = tmp_path / "raw_A_build"
@@ -629,26 +711,28 @@ def test_e2e_control_c01_usart3_c09_compat_c10_repeat(
     b_pre_dir = tmp_path / "group_B_pre"
     shutil.copytree(b_dir, b_pre_dir)
 
-    gen_b = _run_cubemx_generate(
-        b_dir, cubemx_bundle, cubemx_db_150, cubemx_fw_f1_186, tmp_path / "mx_B",
-        mode="change", run_id="c01-B", isolated_deps=isolated_cube_deps,
-    )
-    assert gen_b["rc"] == 0 and not gen_b["timed_out"]
-    assert gen_b["ioc_meta"]["MxDb.Version"] == "DB.6.0.150"
-    st_b = _assert_honest_gen_status(gen_b["log_report"])
-
+    # Freeze C01 minimal expectation BEFORE calling CubeMX (R1.4 §2.1 & §5.1)
     expect_c01 = tmp_path / "expect_c01.json"
     expect_c01.write_text(
         json.dumps(
             {
                 "target_files": ["Core/Src/usart.c", "PID_Project_Balance_Car.ioc"],
+                "allowed_ioc_keys": ["USART3.BaudRate"],
+                "expected_ioc_values": {"USART3.BaudRate": "57600"},
                 "expected_snippets": {"Core/Src/usart.c": ["huart3.Init.BaudRate = 57600;"]},
                 "forbidden_snippets": {"Core/Src/usart.c": ["huart3.Init.BaudRate = 9600;"]},
-                "allowed_ioc_keys": ["USART3.BaudRate"],
             }
         ),
         encoding="utf-8",
     )
+
+    gen_b = _run_cubemx_generate(
+        b_dir, cubemx_bundle, cubemx_db_150, cubemx_fw_f1_186, tmp_path / "mx_B",
+        mode="change", run_id="c01-B", isolated_deps=isolated_cube_deps,
+    )
+    log_b = gen_b["log_report"]
+    st_b = _require_generation(gen_b, audited_control["versions"])
+
     # Compare A -> B (isolates real change from common CubeMX metadata additions; verify pre-gen input snapshot!)
     cmp_c01_rc, cmp_c01, _ = _run_py(
         AUDIT_PROJ, "compare-projects", a_dir, b_dir,
@@ -659,8 +743,7 @@ def test_e2e_control_c01_usart3_c09_compat_c10_repeat(
     assert sorted(cmp_c01["file_diff"]["changed"]) == [
         "Core/Src/usart.c", "PID_Project_Balance_Car.ioc"
     ]
-    assert cmp_c01["user_code"]["after_count"] == 160 and not cmp_c01["user_code"]["modified"]
-    assert cmp_c01["protected_dir_changes"] == []
+    _assert_preserved_user_code(cmp_c01)
 
     # Clean build fullB
     full_b_dir = tmp_path / "full_B_build"
@@ -691,7 +774,7 @@ def test_e2e_control_c01_usart3_c09_compat_c10_repeat(
     dis_main = _disasm_symbol(arm_gcc_toolchain, full_b["elf_path"], "main")
     dis_u3_a = _disasm_symbol(arm_gcc_toolchain, full_a["elf_path"], "MX_USART3_UART_Init")
     dis_u3_b = _disasm_symbol(arm_gcc_toolchain, full_b["elf_path"], "MX_USART3_UART_Init")
-    assert "MX_USART3_UART_Init" in dis_main
+    assert "MX_USART3_UART_Init" in dis_main and "HAL_UART_Init" in dis_u3_b
     assert ("#9600" in dis_u3_a or "0x2580" in dis_u3_a)
     assert ("#57600" in dis_u3_b or "0xe100" in dis_u3_b)
 
@@ -702,8 +785,7 @@ def test_e2e_control_c01_usart3_c09_compat_c10_repeat(
         rep_dir, cubemx_bundle, cubemx_db_150, cubemx_fw_f1_186, tmp_path / "mx_repeat",
         mode="repeat", run_id="c10-repeat", isolated_deps=isolated_cube_deps,
     )
-    assert gen_rep["rc"] == 0 and not gen_rep["timed_out"]
-    st_rep = _assert_honest_gen_status(gen_rep["log_report"])
+    st_rep = _require_generation(gen_rep, audited_control["versions"])
     cmp_rep_rc, cmp_rep, _ = _run_py(
         AUDIT_PROJ, "compare-projects", b_dir, rep_dir,
         "--mode", "repeat",
@@ -712,6 +794,117 @@ def test_e2e_control_c01_usart3_c09_compat_c10_repeat(
     )
     assert cmp_rep_rc == 0 and cmp_rep["status"] == st_rep
     assert cmp_rep["file_diff"]["persistent_change_count"] == 0
+    _assert_preserved_user_code(cmp_rep)
+    _, b_snapshot, _ = _run_py(AUDIT_PROJ, "snapshot", b_dir)
+    _, repeat_snapshot, _ = _run_py(AUDIT_PROJ, "snapshot", rep_dir)
+    assert b_snapshot["summary"]["user_code_nonempty_count"] == 26
+    assert repeat_snapshot["summary"]["user_code_nonempty_count"] == 26
+
+    # 3b. R1.4 §5.3 offline fault-injection replay on isolated copies of real C01/C10 materials
+    # (explicitly tagged as fault_injection — NOT additional real CubeMX generations)
+    fi_root = tmp_path / "r14_fault_injection"
+    fi_root.mkdir(parents=True, exist_ok=True)
+    real_log_b = json.loads(gen_b["log_report_file"].read_text(encoding="utf-8"))
+
+    # FI-D1: tamper ONLY input_ioc_sha256 on real C01 log report -> FAIL / input_ioc_digest_mismatch
+    fi_d1_log = fi_root / "fi_d1_log.json"
+    d1_obj = json.loads(json.dumps(real_log_b))
+    d1_obj["provenance"]["input_ioc_sha256"] = "f" * 64
+    fi_d1_log.write_text(json.dumps(d1_obj), encoding="utf-8")
+    fi_d1_rc, fi_d1_rep, _ = _run_py(
+        AUDIT_PROJ, "compare-projects", a_dir, b_dir,
+        "--mode", "change", "--expect", expect_c01,
+        "--log-report", fi_d1_log, "--pre-gen-dir", b_pre_dir,
+    )
+    assert fi_d1_rc == 1 and fi_d1_rep["status"] == "FAIL", fi_d1_rep
+    assert "input_ioc_digest_mismatch:PID_Project_Balance_Car.ioc" in fi_d1_rep["failure_reasons"]
+
+    # FI-D2: omit run_id & mode on real C01 log report -> BLOCKED
+    fi_d2_log = fi_root / "fi_d2_log.json"
+    d2_obj = json.loads(json.dumps(real_log_b))
+    d2_obj["provenance"].pop("run_id", None)
+    d2_obj["provenance"].pop("mode", None)
+    fi_d2_log.write_text(json.dumps(d2_obj), encoding="utf-8")
+    fi_d2_rc, fi_d2_rep, _ = _run_py(
+        AUDIT_PROJ, "compare-projects", a_dir, b_dir,
+        "--mode", "change", "--expect", expect_c01,
+        "--log-report", fi_d2_log, "--pre-gen-dir", b_pre_dir,
+    )
+    assert fi_d2_rc == 2 and fi_d2_rep["status"] == "BLOCKED", fi_d2_rep
+    assert "missing_run_id" in fi_d2_rep["blocked_reasons"]
+    assert any("invalid_run_mode" in r for r in fi_d2_rep["blocked_reasons"])
+
+    # FI-D3: remove Core/Src/usart.c line from copy of real C01 raw log & re-parse -> FAIL / required_generated_file_missing
+    fi_d3_raw = fi_root / "fi_d3_cubemx.log"
+    orig_raw_lines = gen_b["log_file"].read_text(encoding="utf-8", errors="replace").splitlines()
+    fi_d3_raw.write_text(
+        "\n".join(ln for ln in orig_raw_lines if not ("Generated code:" in ln and "usart.c" in ln)) + "\n",
+        encoding="utf-8",
+    )
+    _, pre_b_snap, _ = _run_py(AUDIT_PROJ, "snapshot", b_pre_dir)
+    _, post_b_snap, _ = _run_py(AUDIT_PROJ, "snapshot", b_dir)
+    fi_d3_parse_rc, fi_d3_parsed, _ = _run_py(
+        AUDIT_PROJ, "parse-cubemx-log", fi_d3_raw, "--exit-code", "0",
+        "--toolchain", "STM32CubeIDE", "--mode", "change", "--run-id", "fi-d3-real",
+        "--input-ioc-sha256", hashlib.sha256((b_pre_dir / "PID_Project_Balance_Car.ioc").read_bytes()).hexdigest(),
+        "--input-snapshot-sha256", pre_b_snap["tree_sha256"],
+        "--output-snapshot-sha256", post_b_snap["tree_sha256"],
+        "--project-dir", b_dir,
+    )
+    assert fi_d3_parse_rc == 0, fi_d3_parsed
+    fi_d3_log = fi_root / "fi_d3_log.json"
+    fi_d3_log.write_text(json.dumps(fi_d3_parsed), encoding="utf-8")
+    fi_d3_rc, fi_d3_rep, _ = _run_py(
+        AUDIT_PROJ, "compare-projects", a_dir, b_dir,
+        "--mode", "change", "--expect", expect_c01,
+        "--log-report", fi_d3_log, "--pre-gen-dir", b_pre_dir,
+    )
+    assert fi_d3_rc == 1 and fi_d3_rep["status"] == "FAIL", fi_d3_rep
+    assert "required_generated_file_missing:Core/Src/usart.c" in fi_d3_rep["failure_reasons"]
+
+    # FI-D4: mutate ONLY output IOC to 38400 in isolated copy of real B & refresh output snapshot -> FAIL / output_ioc_value_mismatch
+    fi_d4_b = fi_root / "b_d4_38400"
+    shutil.copytree(b_dir, fi_d4_b)
+    _replace_ioc_lines(fi_d4_b / "PID_Project_Balance_Car.ioc", [("USART3.BaudRate=57600", "USART3.BaudRate=38400")])
+    _, fi_d4_snap, _ = _run_py(AUDIT_PROJ, "snapshot", fi_d4_b)
+    fi_d4_log = fi_root / "fi_d4_log.json"
+    d4_obj = json.loads(json.dumps(real_log_b))
+    d4_obj["provenance"]["output_snapshot_sha256"] = fi_d4_snap["tree_sha256"]
+    # Both bindings refer to this isolated output. Keep the D4 replay a single-fault test.
+    d4_obj["provenance"]["project_snapshot_sha256"] = fi_d4_snap["tree_sha256"]
+    fi_d4_log.write_text(json.dumps(d4_obj), encoding="utf-8")
+    fi_d4_rc, fi_d4_rep, _ = _run_py(
+        AUDIT_PROJ, "compare-projects", a_dir, fi_d4_b,
+        "--mode", "change", "--expect", expect_c01,
+        "--log-report", fi_d4_log, "--pre-gen-dir", b_pre_dir,
+    )
+    assert fi_d4_rc == 1 and fi_d4_rep["status"] == "FAIL", fi_d4_rep
+    assert any("output_ioc_value_mismatch:USART3.BaudRate:" in r for r in fi_d4_rep["failure_reasons"])
+    assert "log_output_snapshot_mismatch" not in fi_d4_rep["failure_reasons"]
+    assert "generated_project_snapshot_mismatch" not in fi_d4_rep["failure_reasons"]
+
+    # FI-D5: omit --prior-log-report on real C10 repeat -> BLOCKED / missing_prior_log_report
+    fi_d5_rc, fi_d5_rep, _ = _run_py(
+        AUDIT_PROJ, "compare-projects", b_dir, rep_dir,
+        "--mode", "repeat", "--log-report", gen_rep["log_report_file"],
+    )
+    assert fi_d5_rc == 2 and fi_d5_rep["status"] == "BLOCKED", fi_d5_rep
+    assert "missing_prior_log_report" in fi_d5_rep["blocked_reasons"]
+
+    _record_evidence(
+        "r14_real_c01_c10_fault_injection",
+        {
+            "fault_injection": True,
+            "source_real_runs": ["c01-B", "c10-repeat"],
+            "control_c01_status": cmp_c01["status"],
+            "control_c10_status": cmp_rep["status"],
+            "D1": {"rc": fi_d1_rc, "status": fi_d1_rep["status"], "reasons": fi_d1_rep["failure_reasons"]},
+            "D2": {"rc": fi_d2_rc, "status": fi_d2_rep["status"], "reasons": fi_d2_rep["blocked_reasons"]},
+            "D3": {"rc": fi_d3_rc, "status": fi_d3_rep["status"], "reasons": fi_d3_rep["failure_reasons"]},
+            "D4": {"rc": fi_d4_rc, "status": fi_d4_rep["status"], "reasons": fi_d4_rep["failure_reasons"]},
+            "D5": {"rc": fi_d5_rc, "status": fi_d5_rep["status"], "reasons": fi_d5_rep["blocked_reasons"]},
+        },
+    )
 
     full_rep_dir = tmp_path / "full_repeat_build"
     shutil.copytree(rep_dir, full_rep_dir)
@@ -729,6 +922,7 @@ def test_e2e_control_c01_usart3_c09_compat_c10_repeat(
         AUDIT_PROJ, "compare-builds", full_b["log_file"], full_rep["log_file"],
         "--build-a", b_man_same, "--build-b", full_rep["manifest_file"],
         "--bin-a", full_b["bin_path"], "--bin-b", full_rep["bin_path"],
+        "--elf-a", full_b["elf_path"], "--elf-b", full_rep["elf_path"],
         "--map-a", full_b["map_path"], "--map-b", full_rep["map_path"],
         "--symbol", "MX_USART3_UART_Init",
     )
@@ -750,14 +944,14 @@ def test_e2e_control_c01_usart3_c09_compat_c10_repeat(
             "c01_ioc_diff_count": ci_rep["diff"]["change_count"],
             "c01_log_status": gen_b["log_report"]["status"],
             "c01_log_gen_raw_src_tmp": [
-                log_a["generated_records"]["raw_count"],
-                log_a["generated_records"]["source_header_count"],
-                log_a["generated_records"]["temp_count"],
+                log_b["generated_records"]["raw_count"],
+                log_b["generated_records"]["source_header_count"],
+                log_b["generated_records"]["temp_count"],
             ],
-            "c01_log_opt_err": log_a["diagnostics"]["optional_message_errors"],
-            "c01_log_code_engine_err": log_a["diagnostics"]["code_engine_errors"],
-            "c01_log_db_trace_raw": log_a["db_trace_raw"],
-            "c01_log_db_trace_dedup": log_a["db_trace_dedup"],
+            "c01_log_opt_err": log_b["diagnostics"]["optional_message_errors"],
+            "c01_log_code_engine_err": log_b["diagnostics"]["code_engine_errors"],
+            "c01_log_db_trace_raw": log_b["db_trace_raw"],
+            "c01_log_db_trace_dedup": log_b["db_trace_dedup"],
             "c01_project_status": cmp_c01["status"],
             "c01_changed_files_vs_A": cmp_c01["file_diff"]["changed"],
             "c01_user_code_count": cmp_c01["user_code"]["after_count"],
@@ -774,6 +968,10 @@ def test_e2e_control_c01_usart3_c09_compat_c10_repeat(
             "c09_ioc_meta_preserved": gen_b["ioc_meta"],
             "c09_cubemx_app_version": mx_app_ver,
             "c09_env_cubemx": env_rep["tools"]["stm32cubemx"],
+            "c01_generation": _generation_evidence(gen_b),
+            "c10_generation": _generation_evidence(gen_rep),
+            "c10_user_code_exact": cmp_rep["user_code"]["preserved_exact_count"],
+            "c10_nonempty_user_code": repeat_snapshot["summary"]["user_code_nonempty_count"],
             "c10_repeat_persistent_changes": cmp_rep["file_diff"]["persistent_change_count"],
             "c10_repeat_bin_sha256": full_rep["bin_sha256"],
             "c10_repeat_hash_comparable": cmp_bld_rep["bin_comparison"]["hash_comparable"],
@@ -789,6 +987,7 @@ def test_e2e_c02_gpio_output_config(
     cubemx_db_150: Path,
     cubemx_fw_f1_186: Path,
     isolated_cube_deps: tuple[Path, Path],
+    audited_control: dict[str, Any],
     arm_gcc_toolchain: dict[str, Path],
     gnu_make_bin: Path,
     tmp_path: Path,
@@ -824,16 +1023,7 @@ def test_e2e_c02_gpio_output_config(
     mod_pre = tmp_path / "mod_pre"
     shutil.copytree(mod_dir, mod_pre)
 
-    gen = _run_cubemx_generate(
-        mod_dir, cubemx_bundle, cubemx_db_150, cubemx_fw_f1_186, tmp_path / "mx_c02",
-        isolated_deps=isolated_cube_deps,
-    )
-    assert gen["rc"] == 0 and not gen["timed_out"]
-    assert gen["ioc_meta"]["MxDb.Version"] == "DB.6.0.150"
-    st_c02 = _assert_honest_gen_status(gen["log_report"])
-    mx_ver = gen["log_report"].get("app_version")
-    assert isinstance(mx_ver, str) and mx_ver
-
+    # Freeze C02 expectation BEFORE calling CubeMX
     expect = tmp_path / "expect_c02.json"
     expect.write_text(
         json.dumps(
@@ -851,21 +1041,45 @@ def test_e2e_c02_gpio_output_config(
                     "PC13-TAMPER-RTC.GPIO_Speed",
                     "PC13-TAMPER-RTC.PinState",
                 ],
+                "expected_ioc_values": {
+                    "PC13-TAMPER-RTC.GPIOParameters": {
+                        "pre": "PinState,GPIO_Speed,GPIO_PuPd,GPIO_Label",
+                        "post": "GPIO_Speed,PinState,GPIO_PuPd,GPIO_Label",
+                        "reason": (
+                            "STM32CubeMX canonicalizes PC13 GPIOParameters list order to "
+                            "GPIO_Speed,PinState,GPIO_PuPd,GPIO_Label on writeback (same 4 parameters)"
+                        ),
+                    },
+                    "PC13-TAMPER-RTC.GPIO_Speed": "GPIO_SPEED_FREQ_MEDIUM",
+                    "PC13-TAMPER-RTC.PinState": "GPIO_PIN_SET",
+                },
             }
         ),
         encoding="utf-8",
     )
+
+    gen = _run_cubemx_generate(
+        mod_dir, cubemx_bundle, cubemx_db_150, cubemx_fw_f1_186, tmp_path / "mx_c02",
+        isolated_deps=isolated_cube_deps,
+    )
+    st_c02 = _require_generation(gen, audited_control["versions"])
+    mx_ver = gen["log_report"].get("app_version")
+    assert isinstance(mx_ver, str) and mx_ver
+
     cmp_rc, cmp_rep, _ = _run_py(
-        AUDIT_PROJ, "compare-projects", ref_dir, mod_dir,
+        AUDIT_PROJ, "compare-projects", audited_control["path"], mod_dir,
         "--mode", "change", "--expect", expect,
         "--log-report", gen["log_report_file"], "--pre-gen-dir", mod_pre,
     )
     assert cmp_rc == 0 and cmp_rep["status"] == st_c02
-    assert cmp_rep["user_code"]["after_count"] == 160 and not cmp_rep["user_code"]["modified"]
-    assert cmp_rep["protected_dir_changes"] == []
+    _assert_preserved_user_code(cmp_rep)
 
-    ref_b = _clean_build(ref_dir, gnu_make_bin, arm_gcc_toolchain, tmp_path / "bld_ref")
-    mod_b = _clean_build(mod_dir, gnu_make_bin, arm_gcc_toolchain, tmp_path / "bld_mod", cubemx_version=mx_ver)
+    ref_build_dir = tmp_path / "build_ref" / ref_dir.name
+    mod_build_dir = tmp_path / "build_B" / mod_dir.name
+    shutil.copytree(ref_dir, ref_build_dir)
+    shutil.copytree(mod_dir, mod_build_dir)
+    ref_b = _clean_build(ref_build_dir, gnu_make_bin, arm_gcc_toolchain, tmp_path / "bld_ref")
+    mod_b = _clean_build(mod_build_dir, gnu_make_bin, arm_gcc_toolchain, tmp_path / "bld_mod", cubemx_version=mx_ver)
     assert ref_b["rc"] == 0 and mod_b["rc"] == 0
 
     bld_rc, bld_rep, _ = _run_py(
@@ -887,13 +1101,16 @@ def test_e2e_c02_gpio_output_config(
     dis_gpio_ref = _disasm_symbol(arm_gcc_toolchain, ref_b["elf_path"], "MX_GPIO_Init")
     dis_gpio_mod = _disasm_symbol(arm_gcc_toolchain, mod_b["elf_path"], "MX_GPIO_Init")
     assert "MX_GPIO_Init" in dis_main
-    assert dis_gpio_ref != dis_gpio_mod
+    assert _has_led_level(dis_gpio_ref, 0), dis_gpio_ref
+    assert _has_led_level(dis_gpio_mod, 1), dis_gpio_mod
+    assert (ref_dir / "Core/Inc/main.h").read_bytes() == (mod_dir / "Core/Inc/main.h").read_bytes()
 
     _record_evidence(
         "c02_gpio_output",
         {
             "ioc_diff_count": ci_rep["diff"]["change_count"],
             "log_status": gen["log_report"]["status"],
+            "generation": _generation_evidence(gen),
             "project_status": cmp_rep["status"],
             "changed_files": cmp_rep["file_diff"]["changed"],
             "user_code_count": cmp_rep["user_code"]["after_count"],
@@ -906,7 +1123,8 @@ def test_e2e_c02_gpio_output_config(
             "bin_diff_bytes": bld_rep["bin_comparison"]["diff_byte_count"],
             "sections": mod_b["sections"],
             "symbol_status": bld_rep["symbol_check"]["new_status"],
-            "disasm_changed": dis_gpio_ref != dis_gpio_mod,
+            "disasm_LED_GPIO_WritePin_levels": [0, 1],
+            "main_h_bytes_unchanged": True,
         },
     )
 
@@ -918,6 +1136,7 @@ def test_e2e_c03_tim3_pwm_frequency_20khz(
     cubemx_db_150: Path,
     cubemx_fw_f1_186: Path,
     isolated_cube_deps: tuple[Path, Path],
+    audited_control: dict[str, Any],
     arm_gcc_toolchain: dict[str, Path],
     gnu_make_bin: Path,
     tmp_path: Path,
@@ -935,15 +1154,7 @@ def test_e2e_c03_tim3_pwm_frequency_20khz(
     mod_pre = tmp_path / "mod_pre"
     shutil.copytree(mod_dir, mod_pre)
 
-    gen = _run_cubemx_generate(
-        mod_dir, cubemx_bundle, cubemx_db_150, cubemx_fw_f1_186, tmp_path / "mx_c03",
-        isolated_deps=isolated_cube_deps,
-    )
-    assert gen["rc"] == 0 and not gen["timed_out"]
-    st_c03 = _assert_honest_gen_status(gen["log_report"])
-    mx_ver = gen["log_report"].get("app_version")
-    assert isinstance(mx_ver, str) and mx_ver
-
+    # Freeze C03 expectation BEFORE calling CubeMX
     expect = tmp_path / "expect_c03.json"
     expect.write_text(
         json.dumps(
@@ -958,21 +1169,34 @@ def test_e2e_c03_tim3_pwm_frequency_20khz(
                 },
                 "forbidden_snippets": {"Core/Src/tim.c": ["htim3.Init.Prescaler = 2-1;"]},
                 "allowed_ioc_keys": ["TIM3.Prescaler"],
+                "expected_ioc_values": {"TIM3.Prescaler": "0"},
             }
         ),
         encoding="utf-8",
     )
+
+    gen = _run_cubemx_generate(
+        mod_dir, cubemx_bundle, cubemx_db_150, cubemx_fw_f1_186, tmp_path / "mx_c03",
+        isolated_deps=isolated_cube_deps,
+    )
+    st_c03 = _require_generation(gen, audited_control["versions"])
+    mx_ver = gen["log_report"].get("app_version")
+    assert isinstance(mx_ver, str) and mx_ver
+
     cmp_rc, cmp_rep, _ = _run_py(
-        AUDIT_PROJ, "compare-projects", ref_dir, mod_dir,
+        AUDIT_PROJ, "compare-projects", audited_control["path"], mod_dir,
         "--mode", "change", "--expect", expect,
         "--log-report", gen["log_report_file"], "--pre-gen-dir", mod_pre,
     )
     assert cmp_rc == 0 and cmp_rep["status"] == st_c03
-    assert cmp_rep["user_code"]["after_count"] == 160 and not cmp_rep["user_code"]["modified"]
-    assert cmp_rep["protected_dir_changes"] == []
+    _assert_preserved_user_code(cmp_rep)
 
-    ref_b = _clean_build(ref_dir, gnu_make_bin, arm_gcc_toolchain, tmp_path / "bld_ref")
-    mod_b = _clean_build(mod_dir, gnu_make_bin, arm_gcc_toolchain, tmp_path / "bld_mod", cubemx_version=mx_ver)
+    ref_build_dir = tmp_path / "build_ref" / ref_dir.name
+    mod_build_dir = tmp_path / "build_B" / mod_dir.name
+    shutil.copytree(ref_dir, ref_build_dir)
+    shutil.copytree(mod_dir, mod_build_dir)
+    ref_b = _clean_build(ref_build_dir, gnu_make_bin, arm_gcc_toolchain, tmp_path / "bld_ref")
+    mod_b = _clean_build(mod_build_dir, gnu_make_bin, arm_gcc_toolchain, tmp_path / "bld_mod", cubemx_version=mx_ver)
     assert ref_b["rc"] == 0 and mod_b["rc"] == 0
 
     bld_rc, bld_rep, _ = _run_py(
@@ -994,14 +1218,19 @@ def test_e2e_c03_tim3_pwm_frequency_20khz(
     dis_t3_ref = _disasm_symbol(arm_gcc_toolchain, ref_b["elf_path"], "MX_TIM3_Init")
     dis_t3_mod = _disasm_symbol(arm_gcc_toolchain, mod_b["elf_path"], "MX_TIM3_Init")
     assert "MX_TIM3_Init" in dis_main
-    assert dis_t3_ref != dis_t3_mod
-    assert ("#3599" in dis_t3_mod or "0xe0f" in dis_t3_mod)
+    # TIM_HandleTypeDef.Init.Prescaler / Period are at offsets 4 / 12 for this Arm build.
+    assert _has_immediate_store(dis_t3_ref, 1, 4), dis_t3_ref
+    assert _has_immediate_store(dis_t3_mod, 0, 4), dis_t3_mod
+    assert _has_immediate_store(dis_t3_ref, 3599, 12) and _has_immediate_store(dis_t3_mod, 3599, 12)
+    assert "RCC.APB1TimFreq_Value=72000000" in ioc_mod.read_text(encoding="utf-8").splitlines()
+    assert (ref_dir / "Lib/Src/Motor.c").read_bytes() == (mod_dir / "Lib/Src/Motor.c").read_bytes()
 
     _record_evidence(
         "c03_tim3_pwm_20khz",
         {
             "ioc_diff_count": ci_rep["diff"]["change_count"],
             "log_status": gen["log_report"]["status"],
+            "generation": _generation_evidence(gen),
             "project_status": cmp_rep["status"],
             "changed_files": cmp_rep["file_diff"]["changed"],
             "motor_c_untouched": "Lib/Src/Motor.c" not in cmp_rep["file_diff"]["changed"],
@@ -1015,7 +1244,10 @@ def test_e2e_c03_tim3_pwm_frequency_20khz(
             "bin_diff_bytes": bld_rep["bin_comparison"]["diff_byte_count"],
             "sections": mod_b["sections"],
             "symbol_status": bld_rep["symbol_check"]["new_status"],
-            "disasm_changed": dis_t3_ref != dis_t3_mod,
+            "timer_input_hz": 72000000,
+            "pwm_hz": [10000, 20000],
+            "disasm_prescaler": [1, 0],
+            "disasm_arr": [3599, 3599],
         },
     )
 
@@ -1027,6 +1259,7 @@ def test_e2e_c04_i2c1_clock_speed_100khz(
     cubemx_db_150: Path,
     cubemx_fw_f1_186: Path,
     isolated_cube_deps: tuple[Path, Path],
+    audited_control: dict[str, Any],
     arm_gcc_toolchain: dict[str, Path],
     gnu_make_bin: Path,
     tmp_path: Path,
@@ -1044,15 +1277,7 @@ def test_e2e_c04_i2c1_clock_speed_100khz(
     mod_pre = tmp_path / "mod_pre"
     shutil.copytree(mod_dir, mod_pre)
 
-    gen = _run_cubemx_generate(
-        mod_dir, cubemx_bundle, cubemx_db_150, cubemx_fw_f1_186, tmp_path / "mx_c04",
-        isolated_deps=isolated_cube_deps,
-    )
-    assert gen["rc"] == 0 and not gen["timed_out"]
-    st_c04 = _assert_honest_gen_status(gen["log_report"])
-    mx_ver = gen["log_report"].get("app_version")
-    assert isinstance(mx_ver, str) and mx_ver
-
+    # Freeze C04 expectation BEFORE calling CubeMX (IOC I2C_Standard <-> C ClockSpeed 100000)
     expect = tmp_path / "expect_c04.json"
     expect.write_text(
         json.dumps(
@@ -1066,21 +1291,34 @@ def test_e2e_c04_i2c1_clock_speed_100khz(
                 },
                 "forbidden_snippets": {"Core/Src/i2c.c": ["hi2c1.Init.ClockSpeed = 400000;"]},
                 "allowed_ioc_keys": ["I2C1.I2C_Mode"],
+                "expected_ioc_values": {"I2C1.I2C_Mode": "I2C_Standard"},
             }
         ),
         encoding="utf-8",
     )
+
+    gen = _run_cubemx_generate(
+        mod_dir, cubemx_bundle, cubemx_db_150, cubemx_fw_f1_186, tmp_path / "mx_c04",
+        isolated_deps=isolated_cube_deps,
+    )
+    st_c04 = _require_generation(gen, audited_control["versions"])
+    mx_ver = gen["log_report"].get("app_version")
+    assert isinstance(mx_ver, str) and mx_ver
+
     cmp_rc, cmp_rep, _ = _run_py(
-        AUDIT_PROJ, "compare-projects", ref_dir, mod_dir,
+        AUDIT_PROJ, "compare-projects", audited_control["path"], mod_dir,
         "--mode", "change", "--expect", expect,
         "--log-report", gen["log_report_file"], "--pre-gen-dir", mod_pre,
     )
     assert cmp_rc == 0 and cmp_rep["status"] == st_c04
-    assert cmp_rep["user_code"]["after_count"] == 160 and not cmp_rep["user_code"]["modified"]
-    assert cmp_rep["protected_dir_changes"] == []
+    _assert_preserved_user_code(cmp_rep)
 
-    ref_b = _clean_build(ref_dir, gnu_make_bin, arm_gcc_toolchain, tmp_path / "bld_ref")
-    mod_b = _clean_build(mod_dir, gnu_make_bin, arm_gcc_toolchain, tmp_path / "bld_mod", cubemx_version=mx_ver)
+    ref_build_dir = tmp_path / "build_ref" / ref_dir.name
+    mod_build_dir = tmp_path / "build_B" / mod_dir.name
+    shutil.copytree(ref_dir, ref_build_dir)
+    shutil.copytree(mod_dir, mod_build_dir)
+    ref_b = _clean_build(ref_build_dir, gnu_make_bin, arm_gcc_toolchain, tmp_path / "bld_ref")
+    mod_b = _clean_build(mod_build_dir, gnu_make_bin, arm_gcc_toolchain, tmp_path / "bld_mod", cubemx_version=mx_ver)
     assert ref_b["rc"] == 0 and mod_b["rc"] == 0
 
     bld_rc, bld_rep, _ = _run_py(
@@ -1102,14 +1340,17 @@ def test_e2e_c04_i2c1_clock_speed_100khz(
     dis_i2c_ref = _disasm_symbol(arm_gcc_toolchain, ref_b["elf_path"], "MX_I2C1_Init")
     dis_i2c_mod = _disasm_symbol(arm_gcc_toolchain, mod_b["elf_path"], "MX_I2C1_Init")
     assert "MX_I2C1_Init" in dis_main
+    assert ("61a80" in dis_i2c_ref.lower() or "#400000" in dis_i2c_ref)
     assert ("186a0" in dis_i2c_mod.lower() or "#100000" in dis_i2c_mod)
-    assert dis_i2c_ref != dis_i2c_mod
+    assert "HAL_I2C_Init" in dis_i2c_mod
+    assert "I2C1.IPParameters=I2C_Mode" in ioc_mod.read_text(encoding="utf-8").splitlines()
 
     _record_evidence(
         "c04_i2c1_100khz",
         {
             "ioc_diff_count": ci_rep["diff"]["change_count"],
             "log_status": gen["log_report"]["status"],
+            "generation": _generation_evidence(gen),
             "project_status": cmp_rep["status"],
             "changed_files": cmp_rep["file_diff"]["changed"],
             "user_code_count": cmp_rep["user_code"]["after_count"],
@@ -1122,7 +1363,8 @@ def test_e2e_c04_i2c1_clock_speed_100khz(
             "bin_diff_bytes": bld_rep["bin_comparison"]["diff_byte_count"],
             "sections": mod_b["sections"],
             "symbol_status": bld_rep["symbol_check"]["new_status"],
-            "disasm_changed": dis_i2c_ref != dis_i2c_mod,
+            "disasm_clock_speed_hz": [400000, 100000],
+            "ioc_parameter_name_preserved": "I2C_Mode",
         },
     )
 
@@ -1134,6 +1376,7 @@ def test_e2e_c05_usart3_dma_priority(
     cubemx_db_150: Path,
     cubemx_fw_f1_186: Path,
     isolated_cube_deps: tuple[Path, Path],
+    audited_control: dict[str, Any],
     arm_gcc_toolchain: dict[str, Path],
     gnu_make_bin: Path,
     tmp_path: Path,
@@ -1154,15 +1397,7 @@ def test_e2e_c05_usart3_dma_priority(
     mod_pre = tmp_path / "mod_pre"
     shutil.copytree(mod_dir, mod_pre)
 
-    gen = _run_cubemx_generate(
-        mod_dir, cubemx_bundle, cubemx_db_150, cubemx_fw_f1_186, tmp_path / "mx_c05",
-        isolated_deps=isolated_cube_deps,
-    )
-    assert gen["rc"] == 0 and not gen["timed_out"]
-    st_c05 = _assert_honest_gen_status(gen["log_report"])
-    mx_ver = gen["log_report"].get("app_version")
-    assert isinstance(mx_ver, str) and mx_ver
-
+    # Freeze C05 expectation BEFORE calling CubeMX
     expect = tmp_path / "expect_c05.json"
     expect.write_text(
         json.dumps(
@@ -1187,21 +1422,34 @@ def test_e2e_c05_usart3_dma_priority(
                     ],
                 },
                 "allowed_ioc_keys": ["Dma.USART3_RX.0.Priority"],
+                "expected_ioc_values": {"Dma.USART3_RX.0.Priority": "DMA_PRIORITY_MEDIUM"},
             }
         ),
         encoding="utf-8",
     )
+
+    gen = _run_cubemx_generate(
+        mod_dir, cubemx_bundle, cubemx_db_150, cubemx_fw_f1_186, tmp_path / "mx_c05",
+        isolated_deps=isolated_cube_deps,
+    )
+    st_c05 = _require_generation(gen, audited_control["versions"])
+    mx_ver = gen["log_report"].get("app_version")
+    assert isinstance(mx_ver, str) and mx_ver
+
     cmp_rc, cmp_rep, _ = _run_py(
-        AUDIT_PROJ, "compare-projects", ref_dir, mod_dir,
+        AUDIT_PROJ, "compare-projects", audited_control["path"], mod_dir,
         "--mode", "change", "--expect", expect,
         "--log-report", gen["log_report_file"], "--pre-gen-dir", mod_pre,
     )
     assert cmp_rc == 0 and cmp_rep["status"] == st_c05
-    assert cmp_rep["user_code"]["after_count"] == 160 and not cmp_rep["user_code"]["modified"]
-    assert cmp_rep["protected_dir_changes"] == []
+    _assert_preserved_user_code(cmp_rep)
 
-    ref_b = _clean_build(ref_dir, gnu_make_bin, arm_gcc_toolchain, tmp_path / "bld_ref")
-    mod_b = _clean_build(mod_dir, gnu_make_bin, arm_gcc_toolchain, tmp_path / "bld_mod", cubemx_version=mx_ver)
+    ref_build_dir = tmp_path / "build_ref" / ref_dir.name
+    mod_build_dir = tmp_path / "build_B" / mod_dir.name
+    shutil.copytree(ref_dir, ref_build_dir)
+    shutil.copytree(mod_dir, mod_build_dir)
+    ref_b = _clean_build(ref_build_dir, gnu_make_bin, arm_gcc_toolchain, tmp_path / "bld_ref")
+    mod_b = _clean_build(mod_build_dir, gnu_make_bin, arm_gcc_toolchain, tmp_path / "bld_mod", cubemx_version=mx_ver)
     assert ref_b["rc"] == 0 and mod_b["rc"] == 0
 
     bld_rc, bld_rep, _ = _run_py(
@@ -1221,13 +1469,19 @@ def test_e2e_c05_usart3_dma_priority(
 
     dis_msp_ref = _disasm_symbol(arm_gcc_toolchain, ref_b["elf_path"], "HAL_UART_MspInit")
     dis_msp_mod = _disasm_symbol(arm_gcc_toolchain, mod_b["elf_path"], "HAL_UART_MspInit")
+    # DMA_HandleTypeDef.Init.Priority is at offset 28. HAL medium priority is 0x1000.
+    assert _has_immediate_store(dis_msp_ref, 0, 28), dis_msp_ref
+    assert _has_immediate_store(dis_msp_mod, 4096, 28), dis_msp_mod
     assert dis_msp_ref != dis_msp_mod
+    for rel in ("Core/Src/dma.c", "Core/Src/stm32f1xx_it.c"):
+        assert (ref_dir / rel).read_bytes() == (mod_dir / rel).read_bytes()
 
     _record_evidence(
         "c05_usart3_dma_priority",
         {
             "ioc_diff_count": ci_rep["diff"]["change_count"],
             "log_status": gen["log_report"]["status"],
+            "generation": _generation_evidence(gen),
             "log_opt_err": gen["log_report"]["diagnostics"]["optional_message_errors"],
             "log_code_engine_err": gen["log_report"]["diagnostics"]["code_engine_errors"],
             "project_status": cmp_rep["status"],
@@ -1242,7 +1496,8 @@ def test_e2e_c05_usart3_dma_priority(
             "bin_diff_bytes": bld_rep["bin_comparison"]["diff_byte_count"],
             "sections": mod_b["sections"],
             "symbol_status": bld_rep["symbol_check"]["new_status"],
-            "disasm_changed": dis_msp_ref != dis_msp_mod,
+            "disasm_priority_immediates": [0, 4096],
+            "dma_c_and_irq_handlers_unchanged": True,
         },
     )
 
@@ -1254,96 +1509,113 @@ def test_e2e_c11_chinese_and_spaces_path(
     cubemx_db_150: Path,
     cubemx_fw_f1_186: Path,
     isolated_cube_deps: tuple[Path, Path],
+    audited_control: dict[str, Any],
     arm_gcc_toolchain: dict[str, Path],
     gnu_make_bin: Path,
     tmp_path: Path,
 ) -> None:
-    """C11: Compare English vs Chinese+spaces directory for both generation and clean build."""
+    """C11: Independently generate and build the same input in English and Chinese paths."""
+    ref = _extract_copy(guarded_balance_zip, tmp_path / "ref")
     en_dir = _extract_copy(guarded_balance_zip, tmp_path / "en_c11")
-    zh_dir = _extract_copy(guarded_balance_zip, tmp_path / "中文 路径 验证 01" / "平衡车 工程 副本")
+    zh_base = tmp_path / "中文 路径 验证 01" / "平衡车 工程 副本"
+    zh_dir = _extract_copy(guarded_balance_zip, zh_base)
+    ioc = "PID_Project_Balance_Car.ioc"
+    expect = tmp_path / "expect_c11.json"
+    expect.write_text(
+        json.dumps(
+            {
+                "target_files": [ioc, "Core/Src/usart.c"],
+                "allowed_ioc_keys": ["USART3.BaudRate"],
+                "expected_ioc_values": {"USART3.BaudRate": "57600"},
+                "expected_snippets": {"Core/Src/usart.c": ["huart3.Init.BaudRate = 57600;"]},
+            }
+        ),
+        encoding="utf-8",
+    )
+    cases = [("en", en_dir), ("zh", zh_dir)]
+    for _, project in cases:
+        _replace_ioc_lines(project / ioc, [("USART3.BaudRate=9600", "USART3.BaudRate=57600")])
+        _assert_pre_generation_gate(ref / ioc, project / ioc, expected_changes=1)
 
-    for d in (en_dir, zh_dir):
-        _replace_ioc_lines(
-            d / "PID_Project_Balance_Car.ioc", [("USART3.BaudRate=9600", "USART3.BaudRate=57600")]
-        )
-
-    # Check preflight path_flags on Chinese+spaces copy
     pf_rc, pf_rep, pf_raw = _run_py(AUDIT_PROJ, "preflight", zh_dir)
     assert pf_rc == 1
     assert pf_rep["path_flags"] == {"has_non_ascii": True, "has_spaces": True}
     assert "中文 路径" not in pf_raw
 
-    # Generate in English copy first (baseline for C11)
-    gen_en = _run_cubemx_generate(
-        en_dir, cubemx_bundle, cubemx_db_150, cubemx_fw_f1_186, tmp_path / "mx_en",
-        isolated_deps=isolated_cube_deps,
-    )
-    assert gen_en["rc"] == 0 and not gen_en["timed_out"]
-    _assert_honest_gen_status(gen_en["log_report"])
-    mx_ver_c11 = gen_en["log_report"].get("app_version")
-    assert isinstance(mx_ver_c11, str) and mx_ver_c11 and mx_ver_c11 != "6.15.0"
+    observed: dict[str, Any] = {}
+    for label, project in cases:
+        before = tmp_path / f"pre_{label}" / project.name
+        shutil.copytree(project, before)
+        gen = _run_cubemx_generate(
+            project, cubemx_bundle, cubemx_db_150, cubemx_fw_f1_186, tmp_path / f"mx_{label}",
+            run_id=f"c11-{label}", isolated_deps=isolated_cube_deps,
+        )
+        observed[label] = _generation_evidence(gen)
+        _record_evidence("c11_generation_attempts", observed)
+        # A started generation failure cannot be converted into a successful build-only test.
+        st = _require_generation(gen, audited_control["versions"])
+        rc, cmp, _ = _run_py(
+            AUDIT_PROJ, "compare-projects", audited_control["path"], project,
+            "--mode", "change", "--log-report", gen["log_report_file"], "--expect", expect,
+            "--pre-gen-dir", before,
+        )
+        assert rc == 0 and cmp["status"] == st, cmp
+        _assert_preserved_user_code(cmp)
+        observed[label]["changed_files"] = cmp["file_diff"]["changed"]
+
+    en_prov, zh_prov = (observed[k]["provenance"] for k in ("en", "zh"))
+    assert en_prov["input_snapshot_sha256"] == zh_prov["input_snapshot_sha256"]
+    assert en_prov["output_snapshot_sha256"] == zh_prov["output_snapshot_sha256"]
+    assert en_prov["log_sha256"] != zh_prov["log_sha256"]
+    assert observed["en"]["app_version"] == observed["zh"]["app_version"]
+
+    en_build = tmp_path / "build_en" / en_dir.name
+    zh_build = zh_base / "包含空格的 构建副本" / zh_dir.name
+    shutil.copytree(en_dir, en_build)
+    shutil.copytree(zh_dir, zh_build)
+    mx_version = observed["en"]["app_version"]
     en_b = _clean_build(
-        en_dir, gnu_make_bin, arm_gcc_toolchain, tmp_path / "bld_en",
-        fix_ld_path=True, same_functional_input=True, cubemx_version=mx_ver_c11,
+        en_build, gnu_make_bin, arm_gcc_toolchain, tmp_path / "bld_en",
+        same_functional_input=True, cubemx_version=mx_version,
     )
-    assert en_b["rc"] == 0 and en_b["bin_sha256"] is not None
-
-    # Attempt real CubeMX generation directly inside Chinese+spaces directory
-    gen_zh = _run_cubemx_generate(
-        zh_dir, cubemx_bundle, cubemx_db_150, cubemx_fw_f1_186, tmp_path / "mx_zh",
-        isolated_deps=isolated_cube_deps,
-    )
-    zh_usart = (zh_dir / "Core" / "Src" / "usart.c").read_text(encoding="utf-8", errors="replace")
-    zh_gen_succeeded = (
-        gen_zh["rc"] == 0
-        and not gen_zh["timed_out"]
-        and gen_zh["log_report"]["status"] in ("PASS", "CONDITIONAL_PASS")
-        and "huart3.Init.BaudRate = 57600;" in zh_usart
-    )
-
-    if zh_gen_succeeded:
-        zh_build_target = zh_dir
-        zh_gen_status = gen_zh["log_report"]["status"]
-    else:
-        # Honest fallback per P3-T6 C11: record CubeMX generation as BLOCKED on non-ASCII/spaces path,
-        # and verify clean build of the already-generated source inside Chinese+spaces path separately.
-        zh_gen_status = "BLOCKED"
-        zh_build_target = tmp_path / "中文 路径 构建 02" / "平衡车 已生成 副本" / "PID_Project_Balance_Car"
-        shutil.copytree(en_dir, zh_build_target)
-
     zh_b = _clean_build(
-        zh_build_target, gnu_make_bin, arm_gcc_toolchain, tmp_path / "bld_zh",
-        fix_ld_path=True, same_functional_input=True, cubemx_version=mx_ver_c11,
+        zh_build, gnu_make_bin, arm_gcc_toolchain, tmp_path / "bld_zh",
+        same_functional_input=True, cubemx_version=mx_version,
     )
-    assert zh_b["rc"] == 0
+    assert en_b["rc"] == zh_b["rc"] == 0
     bld_rc, bld_rep, _ = _run_py(
         AUDIT_PROJ, "compare-builds", en_b["log_file"], zh_b["log_file"],
         "--build-a", en_b["manifest_file"], "--build-b", zh_b["manifest_file"],
         "--bin-a", en_b["bin_path"], "--bin-b", zh_b["bin_path"],
+        "--elf-a", en_b["elf_path"], "--elf-b", zh_b["elf_path"],
         "--map-a", en_b["map_path"], "--map-b", zh_b["map_path"],
         "--symbol", "MX_USART3_UART_Init",
     )
-    assert bld_rc == 0 and bld_rep["status"] == "PASS"
+    assert bld_rc == 0 and bld_rep["status"] == "PASS", bld_rep
     assert bld_rep["bin_comparison"]["hash_comparable"] is True
     assert bld_rep["bin_comparison"]["identical"] is True
     assert zh_b["bin_sha256"] == en_b["bin_sha256"]
+    disasm = _disasm_symbol(arm_gcc_toolchain, zh_b["elf_path"], "MX_USART3_UART_Init")
+    assert "#57600" in disasm or "0xe100" in disasm
 
     _record_evidence(
         "c11_chinese_spaces_path",
         {
-            "en_gen_status": gen_en["log_report"]["status"],
-            "zh_gen_succeeded": zh_gen_succeeded,
-            "zh_gen_status": zh_gen_status,
+            "generation": observed,
+            "en_gen_status": observed["en"]["status"],
+            "zh_gen_status": observed["zh"]["status"],
+            "zh_gen_succeeded": True,
+            "generated_snapshots_identical": True,
             "zh_build_status": bld_rep["status"],
-            "zh_gen_log_status": gen_zh["log_report"]["status"],
             "en_bin_sha256": en_b["bin_sha256"],
             "zh_bin_sha256": zh_b["bin_sha256"],
-            "bins_identical": zh_b["bin_sha256"] == en_b["bin_sha256"],
+            "bins_identical": True,
             "zh_unique_compiled": bld_rep["new_build"]["compile_coverage"]["unique_compiled_count"],
             "warnings_pre_new": [
                 bld_rep["diagnostics"]["preexisting_warning_count"],
                 bld_rep["diagnostics"]["new_warning_count"],
             ],
+            "disasm_baudrate": 57600,
         },
     )
 
@@ -1401,6 +1673,21 @@ def test_e2e_c12_defect_attribution_and_static_makefile_sync(
     assert rep_new["diagnostics"]["new_error_count"] >= 1
     assert "new_compile_errors_introduced" in rep_new["failure_reasons"]
 
+    # A warning-only change gets a successful compiler exit and must still fail the audit.
+    warn_dir = _extract_copy(guarded_balance_zip, tmp_path / "new_warning")
+    uart = warn_dir / "Core/Src/usart.c"
+    with uart.open("a", encoding="utf-8") as src:
+        src.write("\n#warning P3_C12_new_warning\n")
+    bld_warn = _clean_build(warn_dir, gnu_make_bin, arm_gcc_toolchain, tmp_path / "out_warn")
+    assert bld_warn["rc"] == 0
+    warn_rc, warn_rep, _ = _run_py(
+        AUDIT_PROJ, "compare-builds", ref_b["log_file"], bld_warn["log_file"],
+        "--build-a", ref_b["manifest_file"], "--build-b", bld_warn["manifest_file"],
+    )
+    assert warn_rc == 1 and warn_rep["failure_reasons"] == ["new_compile_warnings_introduced"]
+    assert warn_rep["diagnostics"]["new_warning_count"] == 1
+    assert warn_rep["diagnostics"]["new_error_count"] == 0
+
     # 4. Static Makefile out-of-sync check: add new peripheral Core/Src/adc.c not indexed in Debug/objects.list
     oob_dir = _extract_copy(guarded_balance_zip, tmp_path / "static_oob")
     _apply_minimal_ld_fix(oob_dir)
@@ -1426,6 +1713,9 @@ def test_e2e_c12_defect_attribution_and_static_makefile_sync(
                 rep_new["diagnostics"]["preexisting_error_count"],
                 rep_new["diagnostics"]["new_error_count"],
             ],
+            "warning_only_compiler_rc": bld_warn["rc"],
+            "warning_only_audit_status": warn_rep["status"],
+            "warning_only_new_warnings": warn_rep["diagnostics"]["new_warning_count"],
             "static_makefile_oob_detected": "STATIC_MAKEFILE_OUT_OF_SYNC" in oob_codes,
         },
     )

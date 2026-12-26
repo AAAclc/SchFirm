@@ -19,7 +19,10 @@ V7 = "hardware/PID_Balance_Car_3MCU_V7/验收/V7-sch.json"
 
 def _run(root: Path, *options: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [sys.executable, "-m", "pytest", "-q", "-ra", "--tb=short", "--color=no", *options],
+        [
+            sys.executable, "-m", "pytest", "-q", "-ra", "--tb=short", "--color=no",
+            "-p", "no:cacheprovider", *options,
+        ],
         cwd=root,
         capture_output=True,
         encoding="utf-8",
@@ -124,3 +127,20 @@ def test_cubemx_e2e_marker_requires_explicit_flag_and_respects_require_full(
     assert "1 passed" in strict.stdout and "skipped" not in strict.stdout, strict
     assert ("1 error" in strict.stdout or "1 failed" in strict.stdout), strict
     assert "PID_Project_Balance_Car.zip" in strict.stdout, strict
+
+def test_started_cubemx_e2e_failure_is_never_optional(checkout: Path) -> None:
+    """Selecting real tests cannot turn an already-started failure into a dependency skip."""
+    probe = checkout / "tests/integration/test_e2e_gate_probe.py"
+    probe.parent.mkdir(parents=True, exist_ok=True)
+    probe.write_text(
+        "import pytest\n\n"
+        "@pytest.mark.cubemx_e2e\n"
+        "def test_started_generation():\n"
+        "    pytest.fail('simulated failure after generator start')\n",
+        encoding="utf-8",
+    )
+    for strict in ((), ("--require-full",)):
+        result = _run(checkout, "--run-cubemx-e2e", *strict, str(probe))
+        assert result.returncode == 1 and "1 failed" in result.stdout, result
+        assert "simulated failure after generator start" in result.stdout
+        assert "skipped" not in result.stdout, result

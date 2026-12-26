@@ -24,6 +24,7 @@
 
 - **按需查阅专项页**：涉及 STM32 HAL 生命周期、常用外设陷阱、F1→F4 适配或 CMake 工具链拆分时读取 [stm32-hal-peripherals.md](stm32-hal-peripherals.md)；涉及 `.ioc` 增量修改、草稿编写与离线结构复验时读取 [ioc-editing.md](ioc-editing.md)。
 - **缺工具时的诚实降级**：缺少 STM32CubeMX、Arm GCC 或官方 SDK 时，仍可在授权范围内完成引脚/资源分配、`.ioc` 副本编辑或草稿、驱动接口与代码审查；具备编译器但缺少 CubeMX 时可独立验证既有源码构建（须标明源码来源，不宣称最新 `.ioc` 已生效），并按五栏状态将未执行环节标为 `NOT_RUN / BLOCKED`。
+- 在生成前说明 `ABSOLUTE_PATH_IN_BUILD_FILE` 对构建的影响。先核实本地链接脚本与目标芯片、内存布局及原脚本相符，找不到唯一匹配时停止构建。获准后仅在各组构建副本中等价替换依赖和链接命令中的旧路径，按构建工作目录解析。修改前后复查脚本摘要和构建规则，将路径修正与功能改动分开报告。生成副本保留供[工程比对](ioc-editing.md)。
 - **现有 CubeIDE 静态 Makefile 同步与干净清理边界**：对采用 `STM32CubeIDE` 工具链的既有工程，CubeMX 再生成更新 `.cproject` 与源码但未必同步更新静态 `Debug/objects.list` 与 `Debug/*/subdir.mk`。修改已有外设且源文件清单不变时，清理旧 `.o/.d/.su/.cyclo/.elf/.bin/.map`（保留 `objects.list` 与 `.mk` 构建输入，不依赖 `RM := rm -rf`）后可执行干净构建；若新增外设生成了新的 `.c` 文件且 `audit_project.py preflight` 报 `STATIC_MAKEFILE_OUT_OF_SYNC`，须同步更新构建清单、改用 CubeIDE headless 或切换 CMake，严禁带病伪构建。
 - CMake 工程优先提供 `CMakePresets.json`，便于无缝复用本机 `gcc` Skill（`gcc_project.py`、`gcc_size.py`）或原生 `cmake --preset` / `cmake --build --preset`。
 - 每次构建记录：目标配置、编译器完整版本、首个编译错误与修复差异、最终退出码、`.elf` / `.hex` / `.bin` / `.map` 确切路径。

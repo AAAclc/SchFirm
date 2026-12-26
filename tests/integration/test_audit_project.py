@@ -191,16 +191,23 @@ def test_generation_modes(tmp_path: Path) -> None:
     """P0-04：change / control / repeat 三种模式的正反例，以及 USER CODE 破坏与业务目录篡改拦截."""
     proj_ref = tmp_path / "proj_ref"
     proj_a = tmp_path / "proj_a"
+    proj_b_pre = tmp_path / "proj_b_pre"
     proj_b = tmp_path / "proj_b"
     proj_repeat = tmp_path / "proj_repeat"
     _write_minimal_project(proj_ref, baud=9600)
     _write_minimal_project(proj_a, baud=9600)
+    _write_minimal_project(proj_b_pre, baud=9600)
+    (proj_b_pre / "demo.ioc").write_text(
+        (proj_b_pre / "demo.ioc").read_text(encoding="utf-8").replace("USART3.BaudRate=9600", "USART3.BaudRate=57600"),
+        encoding="utf-8",
+    )
     _write_minimal_project(proj_b, baud=57600)
     _write_minimal_project(proj_repeat, baud=57600)
 
     def _gen_log(name: str, mode: str, d_in: Path, d_out: Path, *, conditional: bool = False) -> Path:
         _, s_in, _ = _run_audit("snapshot", d_in)
         _, s_out, _ = _run_audit("snapshot", d_out)
+        in_ioc_sha = hashlib.sha256((d_in / "demo.ioc").read_bytes()).hexdigest()
         extra = "2026-12-24 10:00:02,100 [ERROR] CodeEngine:255 - [Ljava.lang.StackTraceElement;@1\n" if conditional else ""
         raw = _make_full_cubemx_log(
             tmp_path / f"{name}.log",
@@ -211,6 +218,7 @@ def test_generation_modes(tmp_path: Path) -> None:
         rc_l, rep_l, _ = _run_audit(
             "parse-cubemx-log", raw, "--exit-code", "0",
             "--mode", mode, "--run-id", name,
+            "--input-ioc-sha256", in_ioc_sha,
             "--input-snapshot-sha256", s_in["tree_sha256"],
             "--output-snapshot-sha256", s_out["tree_sha256"],
             "--project-dir", d_out,
@@ -221,18 +229,19 @@ def test_generation_modes(tmp_path: Path) -> None:
         return out_p
 
     log_ctrl = _gen_log("ctrl-1", "control", proj_ref, proj_a)
-    log_chg_ok = _gen_log("chg-1", "change", proj_a, proj_b)
-    log_chg_cond = _gen_log("chg-2", "change", proj_a, proj_b, conditional=True)
+    log_chg_ok = _gen_log("chg-1", "change", proj_b_pre, proj_b)
+    log_chg_cond = _gen_log("chg-2", "change", proj_b_pre, proj_b, conditional=True)
     log_rep = _gen_log("rep-1", "repeat", proj_b, proj_repeat)
 
     expect = tmp_path / "expect.json"
     expect.write_text(
         json.dumps(
             {
-                "target_files": ["Core/Src/usart.c"],
+                "target_files": ["demo.ioc", "Core/Src/usart.c"],
                 "expected_snippets": {"Core/Src/usart.c": ["huart3.Init.BaudRate = 57600;"]},
                 "forbidden_snippets": {"Core/Src/usart.c": ["huart3.Init.BaudRate = 9600;"]},
                 "allowed_ioc_keys": ["USART3.BaudRate"],
+                "expected_ioc_values": {"USART3.BaudRate": "57600"},
             }
         ),
         encoding="utf-8",
@@ -240,7 +249,8 @@ def test_generation_modes(tmp_path: Path) -> None:
 
     # 1. change mode hit -> PASS (and propagates CONDITIONAL_PASS when log is CONDITIONAL_PASS)
     rc_ch, rep_ch, raw_ch = _run_audit(
-        "compare-projects", proj_a, proj_b, "--mode", "change", "--expect", expect, "--log-report", log_chg_ok
+        "compare-projects", proj_a, proj_b, "--mode", "change", "--expect", expect,
+        "--log-report", log_chg_ok, "--pre-gen-dir", proj_b_pre,
     )
     assert rc_ch == 0 and rep_ch["status"] == "PASS", rep_ch
     assert rep_ch["user_code"]["missing"] == []
@@ -248,22 +258,24 @@ def test_generation_modes(tmp_path: Path) -> None:
     _assert_no_abs_paths(raw_ch, tmp_path)
 
     rc_ch_c, rep_ch_c, _ = _run_audit(
-        "compare-projects", proj_a, proj_b, "--mode", "change", "--expect", expect, "--log-report", log_chg_cond
+        "compare-projects", proj_a, proj_b, "--mode", "change", "--expect", expect,
+        "--log-report", log_chg_cond, "--pre-gen-dir", proj_b_pre,
     )
     assert rc_ch_c == 0 and rep_ch_c["status"] == "CONDITIONAL_PASS", rep_ch_c
 
     # 2. change mode missing --expect -> BLOCKED
     rc_noexp, rep_noexp, _ = _run_audit(
-        "compare-projects", proj_a, proj_b, "--mode", "change", "--log-report", log_chg_ok
+        "compare-projects", proj_a, proj_b, "--mode", "change", "--log-report", log_chg_ok, "--pre-gen-dir", proj_b_pre
     )
     assert rc_noexp == 2 and rep_noexp["status"] == "BLOCKED"
 
     # 3. change mode where change didn't take effect (distinct copy still 9600) -> FAIL
     proj_unchanged = tmp_path / "proj_unchanged"
     _write_minimal_project(proj_unchanged, baud=9600)
-    log_unch = _gen_log("chg-unch", "change", proj_a, proj_unchanged)
+    log_unch = _gen_log("chg-unch", "change", proj_b_pre, proj_unchanged)
     rc_miss, rep_miss, _ = _run_audit(
-        "compare-projects", proj_a, proj_unchanged, "--mode", "change", "--expect", expect, "--log-report", log_unch
+        "compare-projects", proj_a, proj_unchanged, "--mode", "change", "--expect", expect,
+        "--log-report", log_unch, "--pre-gen-dir", proj_b_pre,
     )
     assert rc_miss == 1 and rep_miss["status"] == "FAIL"
 
@@ -297,7 +309,8 @@ def test_generation_modes(tmp_path: Path) -> None:
     )
     log_drift = _gen_log("rep-drift", "repeat", proj_b, proj_drift)
     rc_rep_bad, rep_rep_bad, _ = _run_audit(
-        "compare-projects", proj_b, proj_drift, "--mode", "repeat", "--log-report", log_drift
+        "compare-projects", proj_b, proj_drift, "--mode", "repeat",
+        "--log-report", log_drift, "--prior-log-report", log_chg_ok,
     )
     assert rc_rep_bad == 1 and rep_rep_bad["status"] == "FAIL"
 
@@ -308,9 +321,10 @@ def test_generation_modes(tmp_path: Path) -> None:
         "void MX_USART3_UART_Init(void) {\n  huart3.Init.BaudRate = 57600;\n}\n",
         encoding="utf-8",
     )
-    log_uc = _gen_log("chg-uc", "change", proj_a, proj_bad_uc)
+    log_uc = _gen_log("chg-uc", "change", proj_b_pre, proj_bad_uc)
     rc_uc, rep_uc, _ = _run_audit(
-        "compare-projects", proj_a, proj_bad_uc, "--mode", "change", "--expect", expect, "--log-report", log_uc
+        "compare-projects", proj_a, proj_bad_uc, "--mode", "change", "--expect", expect,
+        "--log-report", log_uc, "--pre-gen-dir", proj_b_pre,
     )
     assert rc_uc == 1 and rep_uc["status"] == "FAIL"
     assert rep_uc["user_code"]["missing"]
@@ -318,9 +332,10 @@ def test_generation_modes(tmp_path: Path) -> None:
     proj_bad_app = tmp_path / "proj_bad_app"
     _write_minimal_project(proj_bad_app, baud=57600)
     (proj_bad_app / "APP" / "Src" / "task_main.c").write_text("// clobbered\n", encoding="utf-8")
-    log_app = _gen_log("chg-app", "change", proj_a, proj_bad_app)
+    log_app = _gen_log("chg-app", "change", proj_b_pre, proj_bad_app)
     rc_app, rep_app, _ = _run_audit(
-        "compare-projects", proj_a, proj_bad_app, "--mode", "change", "--expect", expect, "--log-report", log_app
+        "compare-projects", proj_a, proj_bad_app, "--mode", "change", "--expect", expect,
+        "--log-report", log_app, "--pre-gen-dir", proj_b_pre,
     )
     assert rc_app == 1 and rep_app["status"] == "FAIL"
     assert "APP/Src/task_main.c" in rep_app["protected_dir_changes"]
@@ -860,9 +875,10 @@ def test_r1_p0_03_generation_provenance(tmp_path: Path) -> None:
     )
     assert rc_ni == 1 and rep_ni["status"] == "FAIL", rep_ni
 
-    # Build isolated ref, A (control), B (change), repeat copies
+    # Build isolated ref, A (control), B_pre, B (change), repeat copies
     proj_ref = tmp_path / "ref"
     proj_a = tmp_path / "group_A"
+    proj_b_pre = tmp_path / "group_B_pre"
     proj_b = tmp_path / "group_B"
     proj_rep = tmp_path / "group_repeat"
     _write_minimal_project(proj_ref, baud=9600)
@@ -881,6 +897,15 @@ def test_r1_p0_03_generation_provenance(tmp_path: Path) -> None:
         '<cproject><configuration name="Debug"><option name="Optimization" value="-O0"/></configuration></cproject>\n',
         encoding="utf-8",
     )
+    _write_minimal_project(proj_b_pre, baud=9600)
+    (proj_b_pre / "demo.ioc").write_text(
+        (proj_b_pre / "demo.ioc").read_text(encoding="utf-8").replace("USART3.BaudRate=9600", "USART3.BaudRate=57600"),
+        encoding="utf-8",
+    )
+    (proj_b_pre / ".cproject").write_text(
+        '<cproject><configuration name="Debug"><option name="Optimization" value="-O0"/></configuration></cproject>\n',
+        encoding="utf-8",
+    )
     _write_minimal_project(proj_b, baud=57600)
     (proj_b / ".cproject").write_text(
         '<cproject><configuration name="Debug"><option name="Optimization" value="-O0"/></configuration></cproject>\n',
@@ -894,12 +919,13 @@ def test_r1_p0_03_generation_provenance(tmp_path: Path) -> None:
 
     _, snap_ref, _ = _run_audit("snapshot", proj_ref)
     _, snap_a, _ = _run_audit("snapshot", proj_a)
+    _, snap_b_pre, _ = _run_audit("snapshot", proj_b_pre)
     _, snap_b, _ = _run_audit("snapshot", proj_b)
     _, snap_rep, _ = _run_audit("snapshot", proj_rep)
 
     # Produce genuine provenance-bound log reports for A (control), B (change), repeat
     def _build_log_report(
-        name: str, mode: str, run_id: str, in_snap: dict, out_snap: dict, out_dir: Path,
+        name: str, mode: str, run_id: str, in_dir: Path, in_snap: dict, out_snap: dict, out_dir: Path,
         *, generated: list[str] | None = None, excerpt: bool = False,
     ) -> Path:
         raw_log = _make_full_cubemx_log(
@@ -907,11 +933,13 @@ def test_r1_p0_03_generation_provenance(tmp_path: Path) -> None:
             generated=generated or ["Core/Src/usart.c", "Core/Src/main.c"],
             run_marker=run_id,
         )
+        in_ioc_sha = hashlib.sha256((in_dir / "demo.ioc").read_bytes()).hexdigest()
         args = [
             "parse-cubemx-log", raw_log, "--exit-code", "0",
             "--toolchain", "STM32CubeIDE",
             "--mode", mode,
             "--run-id", run_id,
+            "--input-ioc-sha256", in_ioc_sha,
             "--input-snapshot-sha256", in_snap["tree_sha256"],
             "--output-snapshot-sha256", out_snap["tree_sha256"],
             "--project-dir", out_dir,
@@ -924,19 +952,20 @@ def test_r1_p0_03_generation_provenance(tmp_path: Path) -> None:
         out_json.write_text(json.dumps(rep_l, indent=2), encoding="utf-8")
         return out_json
 
-    log_a = _build_log_report("run_a", "control", "run-a-001", snap_ref, snap_a, proj_a)
-    log_b = _build_log_report("run_b", "change", "run-b-002", snap_a, snap_b, proj_b)
-    log_rep = _build_log_report("run_rep", "repeat", "run-rep-003", snap_b, snap_rep, proj_rep)
-    log_excerpt = _build_log_report("run_ex", "repeat", "run-ex-004", snap_b, snap_rep, proj_rep, excerpt=True)
+    log_a = _build_log_report("run_a", "control", "run-a-001", proj_ref, snap_ref, snap_a, proj_a)
+    log_b = _build_log_report("run_b", "change", "run-b-002", proj_b_pre, snap_b_pre, snap_b, proj_b)
+    log_rep = _build_log_report("run_rep", "repeat", "run-rep-003", proj_b, snap_b, snap_rep, proj_rep)
+    log_excerpt = _build_log_report("run_ex", "repeat", "run-ex-004", proj_b, snap_b, snap_rep, proj_rep, excerpt=True)
 
     expect_b = tmp_path / "expect_b.json"
     expect_b.write_text(
         json.dumps(
             {
-                "target_files": ["Core/Src/usart.c"],
+                "target_files": ["demo.ioc", "Core/Src/usart.c"],
                 "expected_snippets": {"Core/Src/usart.c": ["huart3.Init.BaudRate = 57600;"]},
                 "forbidden_snippets": {"Core/Src/usart.c": ["huart3.Init.BaudRate = 9600;"]},
                 "allowed_changes": {"demo.ioc": ["USART3.BaudRate"]},
+                "expected_ioc_values": {"USART3.BaudRate": "57600"},
             }
         ),
         encoding="utf-8",
@@ -949,7 +978,8 @@ def test_r1_p0_03_generation_provenance(tmp_path: Path) -> None:
     assert rc_ctl_ok == 0 and rep_ctl_ok["status"] == "PASS", rep_ctl_ok
 
     rc_chg_ok, rep_chg_ok, _ = _run_audit(
-        "compare-projects", proj_a, proj_b, "--mode", "change", "--expect", expect_b, "--log-report", log_b
+        "compare-projects", proj_a, proj_b, "--mode", "change", "--expect", expect_b,
+        "--log-report", log_b, "--pre-gen-dir", proj_b_pre,
     )
     assert rc_chg_ok == 0 and rep_chg_ok["status"] == "PASS", rep_chg_ok
 
@@ -963,8 +993,8 @@ def test_r1_p0_03_generation_provenance(tmp_path: Path) -> None:
     # A. Missing log report on control & change & repeat -> BLOCKED!
     for mode_arg, d1, d2, extra in (
         ("control", proj_ref, proj_a, ()),
-        ("change", proj_a, proj_b, ("--expect", expect_b)),
-        ("repeat", proj_b, proj_rep, ()),
+        ("change", proj_a, proj_b, ("--expect", expect_b, "--pre-gen-dir", proj_b_pre)),
+        ("repeat", proj_b, proj_rep, ("--prior-log-report", log_b)),
     ):
         rc_nl, rep_nl, _ = _run_audit("compare-projects", d1, d2, "--mode", mode_arg, *extra)
         assert rc_nl == 2 and rep_nl["status"] == "BLOCKED", f"{mode_arg} no-log: {rep_nl}"
@@ -976,25 +1006,29 @@ def test_r1_p0_03_generation_provenance(tmp_path: Path) -> None:
     stat_only.write_text('{"status": "PASS"}', encoding="utf-8")
     for bad_l in (empty_log, stat_only):
         rc_bl, rep_bl, _ = _run_audit(
-            "compare-projects", proj_b, proj_rep, "--mode", "repeat", "--log-report", bad_l
+            "compare-projects", proj_b, proj_rep, "--mode", "repeat",
+            "--log-report", bad_l, "--prior-log-report", log_b,
         )
         assert rc_bl == 2 and rep_bl["status"] == "BLOCKED", rep_bl
 
     # C. Same-directory self-comparison (B vs B) -> BLOCKED!
     rc_self, rep_self, _ = _run_audit(
-        "compare-projects", proj_b, proj_b, "--mode", "repeat", "--log-report", log_rep
+        "compare-projects", proj_b, proj_b, "--mode", "repeat",
+        "--log-report", log_rep, "--prior-log-report", log_b,
     )
     assert rc_self == 2 and rep_self["status"] == "BLOCKED", rep_self
 
     # D. Excerpt log report alone cannot prove a fresh run -> BLOCKED!
     rc_ex, rep_ex, _ = _run_audit(
-        "compare-projects", proj_b, proj_rep, "--mode", "repeat", "--log-report", log_excerpt
+        "compare-projects", proj_b, proj_rep, "--mode", "repeat",
+        "--log-report", log_excerpt, "--prior-log-report", log_b,
     )
     assert rc_ex == 2 and rep_ex["status"] == "BLOCKED", rep_ex
 
     # E. Wrong group / reused first-run log in repeat -> FAIL/BLOCKED!
     rc_wrong_grp, rep_wrong_grp, _ = _run_audit(
-        "compare-projects", proj_a, proj_b, "--mode", "change", "--expect", expect_b, "--log-report", log_a
+        "compare-projects", proj_a, proj_b, "--mode", "change", "--expect", expect_b,
+        "--log-report", log_a, "--pre-gen-dir", proj_b_pre,
     )
     assert rc_wrong_grp != 0 and rep_wrong_grp["status"] in ("FAIL", "BLOCKED"), rep_wrong_grp
 
@@ -1024,7 +1058,7 @@ def test_r1_p0_03_generation_provenance(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     _, snap_cb, _ = _run_audit("snapshot", proj_ctl_baud)
-    log_cb = _build_log_report("run_cb", "control", "run-cb-005", snap_ref, snap_cb, proj_ctl_baud)
+    log_cb = _build_log_report("run_cb", "control", "run-cb-005", proj_ref, snap_ref, snap_cb, proj_ctl_baud)
     rc_cb, rep_cb, _ = _run_audit(
         "compare-projects", proj_ref, proj_ctl_baud, "--mode", "control", "--log-report", log_cb
     )
@@ -1038,7 +1072,7 @@ def test_r1_p0_03_generation_provenance(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     _, snap_ci, _ = _run_audit("snapshot", proj_ctl_ide)
-    log_ci = _build_log_report("run_ci", "control", "run-ci-006", snap_ref, snap_ci, proj_ctl_ide)
+    log_ci = _build_log_report("run_ci", "control", "run-ci-006", proj_ref, snap_ref, snap_ci, proj_ctl_ide)
     rc_ci, rep_ci, _ = _run_audit(
         "compare-projects", proj_ref, proj_ctl_ide, "--mode", "control", "--log-report", log_ci
     )
@@ -1084,6 +1118,7 @@ def test_r1_p0_02_change_scope(tmp_path: Path) -> None:
     ) -> Path:
         _, s_in, _ = _run_audit("snapshot", in_dir)
         _, s_out, _ = _run_audit("snapshot", out_dir)
+        in_ioc_sha = hashlib.sha256((in_dir / "demo.ioc").read_bytes()).hexdigest()
         extra = "2026-12-24 10:00:02,100 [ERROR] CodeEngine:255 - [Ljava.lang.StackTraceElement;@1\n" if conditional else ""
         raw = _make_full_cubemx_log(
             tmp_path / f"{name}.log",
@@ -1094,6 +1129,7 @@ def test_r1_p0_02_change_scope(tmp_path: Path) -> None:
         rc_l, rep_l, _ = _run_audit(
             "parse-cubemx-log", raw, "--exit-code", "0",
             "--toolchain", "STM32CubeIDE", "--mode", "change", "--run-id", name,
+            "--input-ioc-sha256", in_ioc_sha,
             "--input-snapshot-sha256", s_in["tree_sha256"],
             "--output-snapshot-sha256", s_out["tree_sha256"],
             "--project-dir", out_dir,
@@ -1104,25 +1140,32 @@ def test_r1_p0_02_change_scope(tmp_path: Path) -> None:
         return out_p
 
     base = _make_rich_proj(tmp_path / "base", baud=9600)
+    pre_good = _make_rich_proj(tmp_path / "pre_good", baud=9600)
+    (pre_good / "demo.ioc").write_text(
+        (pre_good / "demo.ioc").read_text(encoding="utf-8").replace("USART3.BaudRate=9600", "USART3.BaudRate=57600"),
+        encoding="utf-8",
+    )
     good = _make_rich_proj(tmp_path / "good", baud=57600)
 
     expect = tmp_path / "expect_good.json"
     expect.write_text(
         json.dumps(
             {
-                "target_files": ["Core/Src/usart.c"],
+                "target_files": ["demo.ioc", "Core/Src/usart.c"],
                 "expected_snippets": {"Core/Src/usart.c": ["huart3.Init.BaudRate = 57600;"]},
                 "forbidden_snippets": {"Core/Src/usart.c": ["huart3.Init.BaudRate = 9600;"]},
                 "allowed_ioc_keys": ["USART3.BaudRate"],
+                "expected_ioc_values": {"USART3.BaudRate": "57600"},
             }
         ),
         encoding="utf-8",
     )
 
     # Positive control: pure target change -> PASS!
-    log_good = _make_log_for("good", base, good)
+    log_good = _make_log_for("good", pre_good, good)
     rc_ok, rep_ok, _ = _run_audit(
-        "compare-projects", base, good, "--mode", "change", "--expect", expect, "--log-report", log_good
+        "compare-projects", base, good, "--mode", "change", "--expect", expect,
+        "--log-report", log_good, "--pre-gen-dir", pre_good,
     )
     assert rc_ok == 0 and rep_ok["status"] == "PASS", rep_ok
 
@@ -1132,7 +1175,8 @@ def test_r1_p0_02_change_scope(tmp_path: Path) -> None:
     empty_exp.write_text("{}", encoding="utf-8")
     log_same = _make_log_for("same", base, same_copy)
     rc_emp, rep_emp, _ = _run_audit(
-        "compare-projects", base, same_copy, "--mode", "change", "--expect", empty_exp, "--log-report", log_same
+        "compare-projects", base, same_copy, "--mode", "change", "--expect", empty_exp,
+        "--log-report", log_same, "--pre-gen-dir", base,
     )
     assert rc_emp == 2 and rep_emp["status"] == "BLOCKED", rep_emp
 
@@ -1156,18 +1200,20 @@ def test_r1_p0_02_change_scope(tmp_path: Path) -> None:
             "}\n",
             encoding="utf-8",
         )
-        lg = _make_log_for(f"fake_{label}", base, cand)
+        lg = _make_log_for(f"fake_{label}", pre_good, cand)
         rc_f, rep_f, _ = _run_audit(
-            "compare-projects", base, cand, "--mode", "change", "--expect", expect, "--log-report", lg
+            "compare-projects", base, cand, "--mode", "change", "--expect", expect,
+            "--log-report", lg, "--pre-gen-dir", pre_good,
         )
         assert rc_f == 1 and rep_f["status"] == "FAIL", f"{label}: {rep_f}"
 
     # 3. Deleting non-target Core/Src/dma.c -> MUST FAIL citing Core/Src/dma.c
     del_dma = _make_rich_proj(tmp_path / "del_dma", baud=57600)
     (del_dma / "Core" / "Src" / "dma.c").unlink()
-    lg_del = _make_log_for("del_dma", base, del_dma)
+    lg_del = _make_log_for("del_dma", pre_good, del_dma)
     rc_dd, rep_dd, _ = _run_audit(
-        "compare-projects", base, del_dma, "--mode", "change", "--expect", expect, "--log-report", lg_del
+        "compare-projects", base, del_dma, "--mode", "change", "--expect", expect,
+        "--log-report", lg_del, "--pre-gen-dir", pre_good,
     )
     assert rc_dd == 1 and rep_dd["status"] == "FAIL", rep_dd
     assert any("Core/Src/dma.c" in r for r in rep_dd["failure_reasons"]), rep_dd["failure_reasons"]
@@ -1183,9 +1229,10 @@ def test_r1_p0_02_change_scope(tmp_path: Path) -> None:
         "}\n",
         encoding="utf-8",
     )
-    lg_nd = _make_log_for("no_linkdma", base, no_linkdma, conditional=True)
+    lg_nd = _make_log_for("no_linkdma", pre_good, no_linkdma, conditional=True)
     rc_nd, rep_nd, _ = _run_audit(
-        "compare-projects", base, no_linkdma, "--mode", "change", "--expect", expect, "--log-report", lg_nd
+        "compare-projects", base, no_linkdma, "--mode", "change", "--expect", expect,
+        "--log-report", lg_nd, "--pre-gen-dir", pre_good,
     )
     assert rc_nd == 1 and rep_nd["status"] == "FAIL", rep_nd
     assert any("Core/Src/usart.c" in r for r in rep_nd["failure_reasons"]), rep_nd["failure_reasons"]
@@ -1194,9 +1241,10 @@ def test_r1_p0_02_change_scope(tmp_path: Path) -> None:
     clk_drift = _make_rich_proj(tmp_path / "clk_drift", baud=57600)
     mc = clk_drift / "Core" / "Src" / "main.c"
     mc.write_text(mc.read_text(encoding="utf-8").replace("RCC_PLL_MUL9", "RCC_PLL_MUL6"), encoding="utf-8")
-    lg_ck = _make_log_for("clk_drift", base, clk_drift, conditional=True)
+    lg_ck = _make_log_for("clk_drift", pre_good, clk_drift, conditional=True)
     rc_ck, rep_ck, _ = _run_audit(
-        "compare-projects", base, clk_drift, "--mode", "change", "--expect", expect, "--log-report", lg_ck
+        "compare-projects", base, clk_drift, "--mode", "change", "--expect", expect,
+        "--log-report", lg_ck, "--pre-gen-dir", pre_good,
     )
     assert rc_ck == 1 and rep_ck["status"] == "FAIL", rep_ck
     assert any("Core/Src/main.c" in r for r in rep_ck["failure_reasons"]), rep_ck["failure_reasons"]
@@ -1210,9 +1258,10 @@ def test_r1_p0_02_change_scope(tmp_path: Path) -> None:
         cand = _make_rich_proj(tmp_path / label, baud=57600)
         p = cand / rel
         p.write_text(p.read_text(encoding="utf-8").replace(old, new), encoding="utf-8")
-        lg = _make_log_for(label, base, cand)
+        lg = _make_log_for(label, pre_good, cand)
         rc_x, rep_x, _ = _run_audit(
-            "compare-projects", base, cand, "--mode", "change", "--expect", expect, "--log-report", lg
+            "compare-projects", base, cand, "--mode", "change", "--expect", expect,
+            "--log-report", lg, "--pre-gen-dir", pre_good,
         )
         assert rc_x == 1 and rep_x["status"] == "FAIL", f"{label}: {rep_x}"
         assert any(rel in r for r in rep_x["failure_reasons"]), rep_x["failure_reasons"]
@@ -1224,7 +1273,8 @@ def test_r1_p0_02_change_scope(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     rc_be, rep_be, _ = _run_audit(
-        "compare-projects", base, good, "--mode", "change", "--expect", bad_exp, "--log-report", log_good
+        "compare-projects", base, good, "--mode", "change", "--expect", bad_exp,
+        "--log-report", log_good, "--pre-gen-dir", pre_good,
     )
     assert rc_be != 0 and rep_be["status"] in ("FAIL", "BLOCKED"), rep_be
 
@@ -1413,22 +1463,29 @@ def test_r1_p0_04_build_evidence(tmp_path: Path) -> None:
 def test_r1_p1_05_required_text(tmp_path: Path) -> None:
     """R1-P1-05：必要源码（目标、USER CODE、保护文件）在前后任一端不可解码均 BLOCKED，二进制文件不误报."""
     base = tmp_path / "base"
+    pre_good = tmp_path / "pre_good"
     good = tmp_path / "good"
     _write_minimal_project(base, baud=9600)
+    _write_minimal_project(pre_good, baud=9600)
+    (pre_good / "demo.ioc").write_text(
+        (pre_good / "demo.ioc").read_text(encoding="utf-8").replace("USART3.BaudRate=9600", "USART3.BaudRate=57600"),
+        encoding="utf-8",
+    )
     _write_minimal_project(good, baud=57600)
     # Binary assets (PNG/ELF) in both copies must NOT trigger text decode errors
     png = b"\x89PNG\r\n\x1a\n\x00\x01\xff\xfe"
-    for d in (base, good):
+    for d in (base, pre_good, good):
         (d / "APP" / "Src" / "logo.png").write_bytes(png)
 
     expect = tmp_path / "expect.json"
     expect.write_text(
         json.dumps(
             {
-                "target_files": ["Core/Src/usart.c"],
+                "target_files": ["demo.ioc", "Core/Src/usart.c"],
                 "expected_snippets": {"Core/Src/usart.c": ["huart3.Init.BaudRate = 57600;"]},
                 "forbidden_snippets": {"Core/Src/usart.c": ["huart3.Init.BaudRate = 9600;"]},
                 "allowed_ioc_keys": ["USART3.BaudRate"],
+                "expected_ioc_values": {"USART3.BaudRate": "57600"},
             }
         ),
         encoding="utf-8",
@@ -1437,12 +1494,16 @@ def test_r1_p1_05_required_text(tmp_path: Path) -> None:
     def _log_for(name: str, d_in: Path, d_out: Path) -> Path:
         _, si, _ = _run_audit("snapshot", d_in)
         _, so, _ = _run_audit("snapshot", d_out)
+        ioc_sha = hashlib.sha256((d_in / "demo.ioc").read_bytes()).hexdigest()
         raw = _make_full_cubemx_log(
-            tmp_path / f"{name}.log", generated=["Core/Src/usart.c", "Core/Src/main.c"], run_marker=name
+            tmp_path / f"{name}.log",
+            generated=["Core/Src/usart.c", "Core/Src/main.c"],
+            run_marker=name,
         )
         rc, rep, _ = _run_audit(
             "parse-cubemx-log", raw, "--exit-code", "0",
             "--mode", "change", "--run-id", name,
+            "--input-ioc-sha256", ioc_sha,
             "--input-snapshot-sha256", si["tree_sha256"],
             "--output-snapshot-sha256", so["tree_sha256"],
             "--project-dir", d_out,
@@ -1456,9 +1517,10 @@ def test_r1_p1_05_required_text(tmp_path: Path) -> None:
     (good / "Core" / "Src" / "usart.c").write_bytes(
         b"\xef\xbb\xbf" + (good / "Core" / "Src" / "usart.c").read_text(encoding="utf-8").replace("\n", "\r\n").encode("utf-8")
     )
-    lg_ok = _log_for("ok", base, good)
+    lg_ok = _log_for("ok", pre_good, good)
     rc_ok, rep_ok, _ = _run_audit(
-        "compare-projects", base, good, "--mode", "change", "--expect", expect, "--log-report", lg_ok
+        "compare-projects", base, good, "--mode", "change", "--expect", expect,
+        "--log-report", lg_ok, "--pre-gen-dir", pre_good,
     )
     assert rc_ok == 0 and rep_ok["status"] in ("PASS", "CONDITIONAL_PASS"), rep_ok
 
@@ -1469,9 +1531,10 @@ def test_r1_p1_05_required_text(tmp_path: Path) -> None:
     (bad_after_target / "Core" / "Src" / "usart.c").write_bytes(
         b"/* USER CODE BEGIN 0 */\n\xff\xfe\x80\n/* USER CODE END 0 */\nhuart3.Init.BaudRate = 57600;\n"
     )
-    lg1 = _log_for("bad1", base, bad_after_target)
+    lg1 = _log_for("bad1", pre_good, bad_after_target)
     rc1, rep1, raw1 = _run_audit(
-        "compare-projects", base, bad_after_target, "--mode", "change", "--expect", expect, "--log-report", lg1
+        "compare-projects", base, bad_after_target, "--mode", "change", "--expect", expect,
+        "--log-report", lg1, "--pre-gen-dir", pre_good,
     )
     assert rc1 == 2 and rep1["status"] == "BLOCKED", rep1
     assert any("Core/Src/usart.c" in r for r in rep1["blocked_reasons"]), rep1["blocked_reasons"]
@@ -1482,30 +1545,48 @@ def test_r1_p1_05_required_text(tmp_path: Path) -> None:
     _write_minimal_project(bad_before_uc, baud=9600)
     (bad_before_uc / "APP" / "Src" / "logo.png").write_bytes(png)
     (bad_before_uc / "Core" / "Src" / "main.c").write_bytes(b"/* USER CODE BEGIN 2 */\n\x80\xff\n/* USER CODE END 2 */\n")
+    pre_before_uc = tmp_path / "pre_before_uc"
+    _write_minimal_project(pre_before_uc, baud=9600)
+    (pre_before_uc / "demo.ioc").write_text(
+        (pre_before_uc / "demo.ioc").read_text(encoding="utf-8").replace("USART3.BaudRate=9600", "USART3.BaudRate=57600"),
+        encoding="utf-8",
+    )
+    (pre_before_uc / "APP" / "Src" / "logo.png").write_bytes(png)
+    (pre_before_uc / "Core" / "Src" / "main.c").write_bytes(b"/* USER CODE BEGIN 2 */\n\x80\xff\n/* USER CODE END 2 */\n")
     after_same_uc = tmp_path / "after_same_uc"
     _write_minimal_project(after_same_uc, baud=57600)
     (after_same_uc / "APP" / "Src" / "logo.png").write_bytes(png)
     (after_same_uc / "Core" / "Src" / "main.c").write_bytes(b"/* USER CODE BEGIN 2 */\n\x80\xff\n/* USER CODE END 2 */\n")
-    lg2 = _log_for("bad2", bad_before_uc, after_same_uc)
+    lg2 = _log_for("bad2", pre_before_uc, after_same_uc)
     rc2, rep2, _ = _run_audit(
-        "compare-projects", bad_before_uc, after_same_uc, "--mode", "change", "--expect", expect, "--log-report", lg2
+        "compare-projects", bad_before_uc, after_same_uc, "--mode", "change", "--expect", expect,
+        "--log-report", lg2, "--pre-gen-dir", pre_before_uc,
     )
     assert rc2 == 2 and rep2["status"] == "BLOCKED", rep2
     assert any("Core/Src/main.c" in r for r in rep2["blocked_reasons"]), rep2["blocked_reasons"]
 
     # 3a. Untampered undecodable protected file APP/Src/task_main.c on BOTH sides -> MUST BLOCK with raw sha256!
     bad_prot_a = tmp_path / "bad_prot_a"
+    pre_prot_a = tmp_path / "pre_prot_a"
     bad_prot_b = tmp_path / "bad_prot_b"
     _write_minimal_project(bad_prot_a, baud=9600)
+    _write_minimal_project(pre_prot_a, baud=9600)
+    (pre_prot_a / "demo.ioc").write_text(
+        (pre_prot_a / "demo.ioc").read_text(encoding="utf-8").replace("USART3.BaudRate=9600", "USART3.BaudRate=57600"),
+        encoding="utf-8",
+    )
     _write_minimal_project(bad_prot_b, baud=57600)
     (bad_prot_a / "APP" / "Src" / "logo.png").write_bytes(png)
+    (pre_prot_a / "APP" / "Src" / "logo.png").write_bytes(png)
     (bad_prot_b / "APP" / "Src" / "logo.png").write_bytes(png)
     raw_bad_prot = b"\xff\xfevoid main_task_init(void) {}\n"
     (bad_prot_a / "APP" / "Src" / "task_main.c").write_bytes(raw_bad_prot)
+    (pre_prot_a / "APP" / "Src" / "task_main.c").write_bytes(raw_bad_prot)
     (bad_prot_b / "APP" / "Src" / "task_main.c").write_bytes(raw_bad_prot)
-    lg3a = _log_for("bad3a", bad_prot_a, bad_prot_b)
+    lg3a = _log_for("bad3a", pre_prot_a, bad_prot_b)
     rc3a, rep3a, _ = _run_audit(
-        "compare-projects", bad_prot_a, bad_prot_b, "--mode", "change", "--expect", expect, "--log-report", lg3a
+        "compare-projects", bad_prot_a, bad_prot_b, "--mode", "change", "--expect", expect,
+        "--log-report", lg3a, "--pre-gen-dir", pre_prot_a,
     )
     assert rc3a == 2 and rep3a["status"] == "BLOCKED", rep3a
     assert any("APP/Src/task_main.c" in r for r in rep3a["blocked_reasons"]), rep3a["blocked_reasons"]
@@ -1519,9 +1600,10 @@ def test_r1_p1_05_required_text(tmp_path: Path) -> None:
     _write_minimal_project(bad_prot, baud=57600)
     (bad_prot / "APP" / "Src" / "logo.png").write_bytes(png)
     (bad_prot / "APP" / "Src" / "task_main.c").write_bytes(raw_bad_prot)
-    lg3 = _log_for("bad3", base, bad_prot)
+    lg3 = _log_for("bad3", pre_good, bad_prot)
     rc3, rep3, _ = _run_audit(
-        "compare-projects", base, bad_prot, "--mode", "change", "--expect", expect, "--log-report", lg3
+        "compare-projects", base, bad_prot, "--mode", "change", "--expect", expect,
+        "--log-report", lg3, "--pre-gen-dir", pre_good,
     )
     assert rc3 == 1 and rep3["status"] == "FAIL", rep3  # confirmed protected-dir tamper takes precedence over BLOCKED!
 
@@ -1862,18 +1944,25 @@ def test_r1_p1_06_measured_fingerprint(tmp_path: Path) -> None:
 def test_r1_b1_p0_02_03_04_adversarial(tmp_path: Path) -> None:
     """R1 Batch 1 复核反例：P0-02 覆盖赋值/同行夹带，P0-03 null/未知状态/错输入摘要/错前次报告/畸形前次报告，P0-04 磁盘优先与产物互校."""
     base = tmp_path / "base"
+    mod_pre = tmp_path / "mod_pre"
     mod = tmp_path / "mod"
     _write_minimal_project(base, baud=9600)
+    _write_minimal_project(mod_pre, baud=9600)
+    (mod_pre / "demo.ioc").write_text(
+        (mod_pre / "demo.ioc").read_text(encoding="utf-8").replace("USART3.BaudRate=9600", "USART3.BaudRate=57600"),
+        encoding="utf-8",
+    )
     _write_minimal_project(mod, baud=57600)
 
     exp = tmp_path / "exp.json"
     exp.write_text(
         json.dumps(
             {
-                "target_files": ["Core/Src/usart.c"],
+                "target_files": ["demo.ioc", "Core/Src/usart.c"],
                 "expected_snippets": {"Core/Src/usart.c": ["huart3.Init.BaudRate = 57600;"]},
                 "forbidden_snippets": {"Core/Src/usart.c": ["huart3.Init.BaudRate = 9600;"]},
                 "allowed_ioc_keys": ["USART3.BaudRate"],
+                "expected_ioc_values": {"USART3.BaudRate": "57600"},
             }
         ),
         encoding="utf-8",
@@ -1882,9 +1971,11 @@ def test_r1_b1_p0_02_03_04_adversarial(tmp_path: Path) -> None:
     def _mk_log(name: str, mode: str, d_in: Path, d_out: Path) -> Path:
         _, si, _ = _run_audit("snapshot", d_in)
         _, so, _ = _run_audit("snapshot", d_out)
+        in_ioc_sha = hashlib.sha256((d_in / "demo.ioc").read_bytes()).hexdigest()
         raw = _make_full_cubemx_log(tmp_path / f"{name}.log", generated=["Core/Src/usart.c"], run_marker=name)
         rc, rep, _ = _run_audit(
             "parse-cubemx-log", raw, "--exit-code", "0", "--mode", mode, "--run-id", name,
+            "--input-ioc-sha256", in_ioc_sha,
             "--input-snapshot-sha256", si["tree_sha256"], "--output-snapshot-sha256", so["tree_sha256"],
             "--project-dir", d_out,
         )
@@ -1905,7 +1996,8 @@ def test_r1_b1_p0_02_03_04_adversarial(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     rc_ovw, rep_ovw, _ = _run_audit(
-        "compare-projects", base, ovw, "--mode", "change", "--expect", exp, "--log-report", _mk_log("ovw", "change", base, ovw)
+        "compare-projects", base, ovw, "--mode", "change", "--expect", exp,
+        "--log-report", _mk_log("ovw", "change", mod_pre, ovw), "--pre-gen-dir", mod_pre,
     )
     assert rc_ovw == 1 and rep_ovw["status"] == "FAIL", rep_ovw
 
@@ -1921,7 +2013,8 @@ def test_r1_b1_p0_02_03_04_adversarial(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     rc_pig, rep_pig, _ = _run_audit(
-        "compare-projects", base, pig, "--mode", "change", "--expect", exp, "--log-report", _mk_log("pig", "change", base, pig)
+        "compare-projects", base, pig, "--mode", "change", "--expect", exp,
+        "--log-report", _mk_log("pig", "change", mod_pre, pig), "--pre-gen-dir", mod_pre,
     )
     assert rc_pig == 1 and rep_pig["status"] == "FAIL", rep_pig
 
@@ -1936,13 +2029,20 @@ def test_r1_b1_p0_02_03_04_adversarial(tmp_path: Path) -> None:
             "void MX_USART3_UART_Init(void) {{\n  huart3.Init.BaudRate = {b};\n  HAL_UART_Init(&huart3);\n  huart3.Init.BaudRate = 115200;\n  HAL_UART_Init(&huart3);\n}}\n",
         ),
     ):
-        pa_o, pb_o = tmp_path / f"{lbl_ov}_a", tmp_path / f"{lbl_ov}_b"
+        pa_o, pb_pre_o, pb_o = tmp_path / f"{lbl_ov}_a", tmp_path / f"{lbl_ov}_pre", tmp_path / f"{lbl_ov}_b"
         _write_minimal_project(pa_o, baud=9600)
+        _write_minimal_project(pb_pre_o, baud=9600)
+        (pb_pre_o / "demo.ioc").write_text(
+            (pb_pre_o / "demo.ioc").read_text(encoding="utf-8").replace("USART3.BaudRate=9600", "USART3.BaudRate=57600"),
+            encoding="utf-8",
+        )
         _write_minimal_project(pb_o, baud=57600)
         (pa_o / "Core/Src/usart.c").write_text(body_tpl.format(b=9600), encoding="utf-8")
+        (pb_pre_o / "Core/Src/usart.c").write_text(body_tpl.format(b=9600), encoding="utf-8")
         (pb_o / "Core/Src/usart.c").write_text(body_tpl.format(b=57600), encoding="utf-8")
         rc_o, rep_o, _ = _run_audit(
-            "compare-projects", pa_o, pb_o, "--mode", "change", "--expect", exp, "--log-report", _mk_log(lbl_ov, "change", pa_o, pb_o)
+            "compare-projects", pa_o, pb_o, "--mode", "change", "--expect", exp,
+            "--log-report", _mk_log(lbl_ov, "change", pb_pre_o, pb_o), "--pre-gen-dir", pb_pre_o,
         )
         assert rc_o == 1 and rep_o["status"] == "FAIL", (lbl_ov, rep_o)
 
@@ -1979,13 +2079,15 @@ def test_r1_b1_p0_02_03_04_adversarial(tmp_path: Path) -> None:
     raw_gl = _make_full_cubemx_log(tmp_path / "g_ok.log", generated=["Core/Src/gpio.c"], run_marker="g_ok")
     _, rep_gl, _ = _run_audit(
         "parse-cubemx-log", raw_gl, "--exit-code", "0", "--mode", "change", "--run-id", "g_ok",
+        "--input-ioc-sha256", hashlib.sha256((g_base / "demo.ioc").read_bytes()).hexdigest(),
         "--input-snapshot-sha256", sgi["tree_sha256"], "--output-snapshot-sha256", sgo["tree_sha256"],
         "--project-dir", g_ok,
     )
     lg_g = tmp_path / "g_ok.json"
     lg_g.write_text(json.dumps(rep_gl), encoding="utf-8")
     rc_gok, rep_gok, _ = _run_audit(
-        "compare-projects", g_base, g_ok, "--mode", "change", "--expect", exp_g, "--log-report", lg_g
+        "compare-projects", g_base, g_ok, "--mode", "change", "--expect", exp_g,
+        "--log-report", lg_g, "--pre-gen-dir", g_base,
     )
     assert rc_gok == 0 and rep_gok["status"] == "PASS", rep_gok
 
@@ -1993,18 +2095,20 @@ def test_r1_b1_p0_02_03_04_adversarial(tmp_path: Path) -> None:
     null_log = tmp_path / "null_log.json"
     null_log.write_text("null\n", encoding="utf-8")
     rc_nl, rep_nl, _ = _run_audit(
-        "compare-projects", base, mod, "--mode", "change", "--expect", exp, "--log-report", null_log
+        "compare-projects", base, mod, "--mode", "change", "--expect", exp,
+        "--log-report", null_log, "--pre-gen-dir", mod_pre,
     )
     assert rc_nl == 2 and rep_nl["status"] == "BLOCKED", rep_nl
 
     # --- P0-03-b: Unknown log status NOT_RUN -> MUST BLOCK (rc=2)! ---
-    good_log = _mk_log("good_b", "change", base, mod)
+    good_log = _mk_log("good_b", "change", mod_pre, mod)
     not_run_log = tmp_path / "not_run.json"
     nr_data = json.loads(good_log.read_text(encoding="utf-8"))
     nr_data["status"] = "NOT_RUN"
     not_run_log.write_text(json.dumps(nr_data), encoding="utf-8")
     rc_nr, rep_nr, _ = _run_audit(
-        "compare-projects", base, mod, "--mode", "change", "--expect", exp, "--log-report", not_run_log
+        "compare-projects", base, mod, "--mode", "change", "--expect", exp,
+        "--log-report", not_run_log, "--pre-gen-dir", mod_pre,
     )
     assert rc_nr == 2 and rep_nr["status"] == "BLOCKED", rep_nr
 
@@ -2014,7 +2118,8 @@ def test_r1_b1_p0_02_03_04_adversarial(tmp_path: Path) -> None:
     bi_data["provenance"]["input_snapshot_sha256"] = "0" * 64
     bad_in_log.write_text(json.dumps(bi_data), encoding="utf-8")
     rc_bi, rep_bi, _ = _run_audit(
-        "compare-projects", base, mod, "--mode", "change", "--expect", exp, "--log-report", bad_in_log
+        "compare-projects", base, mod, "--mode", "change", "--expect", exp,
+        "--log-report", bad_in_log, "--pre-gen-dir", mod_pre,
     )
     assert rc_bi == 1 and rep_bi["status"] == "FAIL", rep_bi
 
@@ -2052,7 +2157,8 @@ def test_r1_b1_p0_02_03_04_adversarial(tmp_path: Path) -> None:
     st_data["terminators"] = {"has_ok": "false", "has_bye": "false", "has_end_cubeide": "false"}
     str_term.write_text(json.dumps(st_data), encoding="utf-8")
     rc_st, rep_st, _ = _run_audit(
-        "compare-projects", base, mod, "--mode", "change", "--expect", exp, "--log-report", str_term
+        "compare-projects", base, mod, "--mode", "change", "--expect", exp,
+        "--log-report", str_term, "--pre-gen-dir", mod_pre,
     )
     assert rc_st == 2 and rep_st["status"] == "BLOCKED", rep_st
 
@@ -2447,3 +2553,1075 @@ def test_r1_b3_p1_03_05_06_adversarial(tmp_path: Path) -> None:
         )
         assert rc_f == 0 and rep_f["bin_comparison"]["hash_comparable"] is False, (label, rep_f)
         assert "measured_cflags_mismatch" in rep_f["bin_comparison"]["hash_incomparable_reasons"], (label, rep_f)
+
+
+# ---------------------------------------------------------------------------
+# R1.4 Targeted Remediation Tests (D1-D5: P0-02 & P0-03)
+# ---------------------------------------------------------------------------
+
+
+def _build_r14_fixture(tmp_path: Path) -> dict[str, Any]:
+    """Create isolated ref / A / B_pre / B / B_repeat copies and fresh provenance logs per §2."""
+
+    def _write_r14_proj(
+        root: Path,
+        *,
+        ioc_baud: str = "9600",
+        src_baud: str = "9600",
+        ioc_name: str = "x.ioc",
+        ioc_bytes_override: bytes | None = None,
+        extra_ioc_lines: str = "",
+        extra_files: dict[str, str] | None = None,
+    ) -> Path:
+        (root / "Core" / "Src").mkdir(parents=True, exist_ok=True)
+        (root / "Core" / "Inc").mkdir(parents=True, exist_ok=True)
+        (root / "APP" / "Src").mkdir(parents=True, exist_ok=True)
+        if ioc_bytes_override is not None:
+            (root / ioc_name).write_bytes(ioc_bytes_override)
+        else:
+            ioc_txt = (
+                "File.Version=6\n"
+                "Mcu.CPN=STM32F103C8T6\n"
+                "Mcu.Family=STM32F1\n"
+                "Mcu.Package=LQFP48\n"
+                "MxCube.Version=6.15.0\n"
+                "MxDb.Version=DB.6.0.150\n"
+                "ProjectManager.FirmwarePackage=STM32Cube FW_F1 V1.8.6\n"
+                "ProjectManager.KeepUserCode=true\n"
+                "ProjectManager.TargetToolchain=STM32CubeIDE\n"
+                f"USART3.BaudRate={ioc_baud}\n"
+                "USART3.IPParameters=BaudRate\n"
+                f"{extra_ioc_lines}"
+            )
+            (root / ioc_name).write_text(ioc_txt, encoding="utf-8")
+        (root / "Core" / "Src" / "usart.c").write_text(
+            "/* USER CODE BEGIN 0 */\n"
+            "uint8_t u_buf[64];\n"
+            "/* USER CODE END 0 */\n"
+            "void MX_USART3_UART_Init(void) {\n"
+            f"  huart3.Init.BaudRate = {src_baud};\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        (root / "Core" / "Src" / "dma.c").write_text(
+            "/* USER CODE BEGIN 0 */\n/* USER CODE END 0 */\nvoid MX_DMA_Init(void) {}\n",
+            encoding="utf-8",
+        )
+        (root / "Core" / "Inc" / "main.h").write_text(
+            "#define LED_Pin GPIO_PIN_13\n#define LED_GPIO_Port GPIOC\n",
+            encoding="utf-8",
+        )
+        (root / "APP" / "Src" / "task_main.c").write_text("void main_task_init(void) {}\n", encoding="utf-8")
+        (root / ".cproject").write_text(
+            '<cproject><configuration name="Debug"><option name="Optimization" value="-O0"/></configuration></cproject>\n',
+            encoding="utf-8",
+        )
+        if extra_files:
+            for rel, content in extra_files.items():
+                p = root / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(content, encoding="utf-8")
+        return root
+
+    def _parse_r14_log(
+        name: str,
+        *,
+        mode: str | None,
+        run_id: str | None,
+        in_dir: Path,
+        out_dir: Path,
+        generated: list[str] | None = None,
+        raw_generated_lines: list[str] | None = None,
+        ioc_name: str = "x.ioc",
+        input_ioc_sha: str | None = None,
+        omit_input_ioc_sha: bool = False,
+        extra_lines: str = "",
+        excerpt: bool = False,
+        timed_out: bool = False,
+        exit_code: int = 0,
+    ) -> tuple[int, dict[str, Any], Path]:
+        _, s_in, _ = _run_audit("snapshot", in_dir)
+        _, s_out, _ = _run_audit("snapshot", out_dir)
+        if raw_generated_lines is not None:
+            lines = [
+                f"2026-12-26 10:00:00,000 [INFO] MainFrame:149 - AppUserModelID : STM32CubeMX.6.15.0 ({name})",
+                "2026-12-26 10:00:01,000 [INFO] MicroXplorer:498 - Change Database Version : DB.6.0.150",
+                *(f"2026-12-26 10:00:02,000 [INFO] CodeEngine:321 - Generated code: {g}" for g in raw_generated_lines),
+            ]
+            if extra_lines:
+                lines.append(extra_lines.rstrip("\n"))
+            lines.extend([
+                "[INFO ] 2026-12-26 10:00:03,000 CubeIdeServices - End Cube IDE services",
+                "OK",
+                "exit",
+                "Bye bye",
+            ])
+            raw_log = tmp_path / f"{name}.log"
+            raw_log.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        else:
+            raw_log = _make_full_cubemx_log(
+                tmp_path / f"{name}.log",
+                generated=generated if generated is not None else ["Core/Src/usart.c", "Core/Src/dma.c"],
+                run_marker=name,
+                extra_lines=extra_lines,
+            )
+        args: list[str | Path] = [
+            "parse-cubemx-log", raw_log, "--exit-code", str(exit_code),
+            "--toolchain", "STM32CubeIDE",
+            "--input-snapshot-sha256", s_in["tree_sha256"],
+            "--output-snapshot-sha256", s_out["tree_sha256"],
+            "--project-dir", out_dir,
+        ]
+        if mode is not None:
+            args.extend(["--mode", mode])
+        if run_id is not None:
+            args.extend(["--run-id", run_id])
+        if not omit_input_ioc_sha:
+            sha_val = (
+                input_ioc_sha
+                if input_ioc_sha is not None
+                else hashlib.sha256((in_dir / ioc_name).read_bytes()).hexdigest()
+            )
+            args.extend(["--input-ioc-sha256", sha_val])
+        if excerpt:
+            args.append("--excerpt")
+        if timed_out:
+            args.append("--timed-out")
+        rc_l, rep_l, _ = _run_audit(*args)
+        rep_p = tmp_path / f"{name}_report.json"
+        rep_p.write_text(json.dumps(rep_l, indent=2), encoding="utf-8")
+        return rc_l, rep_l, rep_p
+
+    ref = _write_r14_proj(tmp_path / "ref", ioc_baud="9600", src_baud="9600")
+    proj_a = _write_r14_proj(
+        tmp_path / "A", ioc_baud="9600", src_baud="9600", extra_ioc_lines="PCC.Line=STM32F103\n"
+    )
+    b_pre = _write_r14_proj(tmp_path / "B_pre", ioc_baud="57600", src_baud="9600")
+    proj_b = _write_r14_proj(
+        tmp_path / "B", ioc_baud="57600", src_baud="57600", extra_ioc_lines="PCC.Line=STM32F103\n"
+    )
+    b_rep = _write_r14_proj(
+        tmp_path / "B_repeat", ioc_baud="57600", src_baud="57600", extra_ioc_lines="PCC.Line=STM32F103\n"
+    )
+
+    expect = tmp_path / "expect_r14.json"
+    expect.write_text(
+        json.dumps(
+            {
+                "target_files": ["x.ioc", "Core/Src/usart.c"],
+                "allowed_ioc_keys": ["USART3.BaudRate"],
+                "expected_ioc_values": {"USART3.BaudRate": "57600"},
+                "expected_snippets": {"Core/Src/usart.c": ["huart3.Init.BaudRate = 57600;"]},
+                "forbidden_snippets": {"Core/Src/usart.c": ["huart3.Init.BaudRate = 9600;"]},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    rc_a, _, log_a = _parse_r14_log("r14_a", mode="control", run_id="r14-run-a", in_dir=ref, out_dir=proj_a)
+    rc_b, _, log_b = _parse_r14_log("r14_b", mode="change", run_id="r14-run-b", in_dir=b_pre, out_dir=proj_b)
+    rc_r, _, log_rep = _parse_r14_log("r14_rep", mode="repeat", run_id="r14-run-rep", in_dir=proj_b, out_dir=b_rep)
+    assert rc_a == 0 and rc_b == 0 and rc_r == 0
+
+    return {
+        "ref": ref,
+        "A": proj_a,
+        "B_pre": b_pre,
+        "B": proj_b,
+        "B_repeat": b_rep,
+        "expect": expect,
+        "log_a": log_a,
+        "log_b": log_b,
+        "log_rep": log_rep,
+        "write_proj": _write_r14_proj,
+        "parse_log": _parse_r14_log,
+    }
+
+
+def test_r14_d1_input_ioc_digest(tmp_path: Path) -> None:
+    """R1.4-D1：树摘要正确时单独篡改 input_ioc_sha256 必须 FAIL，BOM/CRLF/元数据规范化正例通过，多 IOC 不默认取首."""
+    fx = _build_r14_fixture(tmp_path)
+
+    # Positive controls: all 3 modes pass (including output IOC raw-byte diff from CubeMX PCC.* normalization!)
+    assert _run_audit("compare-projects", fx["ref"], fx["A"], "--mode", "control", "--log-report", fx["log_a"])[0] == 0
+    rc_ok, rep_ok, _ = _run_audit(
+        "compare-projects", fx["A"], fx["B"], "--mode", "change",
+        "--expect", fx["expect"], "--log-report", fx["log_b"], "--pre-gen-dir", fx["B_pre"],
+    )
+    assert rc_ok == 0 and rep_ok["status"] == "PASS", rep_ok
+    rc_rep_ok, rep_rep_ok, _ = _run_audit(
+        "compare-projects", fx["B"], fx["B_repeat"], "--mode", "repeat",
+        "--log-report", fx["log_rep"], "--prior-log-report", fx["log_b"],
+    )
+    assert rc_rep_ok == 0 and rep_rep_ok["status"] == "PASS", rep_rep_ok
+
+    # 1. Primary D1 single-defect counterexample: valid tree digests, ONLY input_ioc_sha256 replaced -> FAIL
+    _, _, log_d1 = fx["parse_log"](
+        "d1_bad_sha", mode="change", run_id="r14-d1-bad", in_dir=fx["B_pre"], out_dir=fx["B"], input_ioc_sha="f" * 64
+    )
+    rc_d1, rep_d1, _ = _run_audit(
+        "compare-projects", fx["A"], fx["B"], "--mode", "change",
+        "--expect", fx["expect"], "--log-report", log_d1, "--pre-gen-dir", fx["B_pre"],
+    )
+    assert rc_d1 == 1 and rep_d1["status"] == "FAIL", rep_d1
+    assert "input_ioc_digest_mismatch:x.ioc" in rep_d1["failure_reasons"], rep_d1["failure_reasons"]
+    assert "log_input_snapshot_mismatch" not in rep_d1["failure_reasons"]
+    assert "log_output_snapshot_mismatch" not in rep_d1["failure_reasons"]
+
+    # 2. Output IOC digest masquerading as input_ioc_sha256 (B has PCC.* while B_pre does not) -> FAIL
+    out_ioc_sha = hashlib.sha256((fx["B"] / "x.ioc").read_bytes()).hexdigest()
+    _, _, log_out_as_in = fx["parse_log"](
+        "d1_out_as_in", mode="change", run_id="r14-d1-out", in_dir=fx["B_pre"], out_dir=fx["B"], input_ioc_sha=out_ioc_sha
+    )
+    rc_oi, rep_oi, _ = _run_audit(
+        "compare-projects", fx["A"], fx["B"], "--mode", "change",
+        "--expect", fx["expect"], "--log-report", log_out_as_in, "--pre-gen-dir", fx["B_pre"],
+    )
+    assert rc_oi == 1 and rep_oi["status"] == "FAIL", rep_oi
+    assert "input_ioc_digest_mismatch:x.ioc" in rep_oi["failure_reasons"]
+
+    # 3. Group A's 9600 IOC digest passed to Group B -> FAIL
+    a_ioc_sha = hashlib.sha256((fx["A"] / "x.ioc").read_bytes()).hexdigest()
+    _, _, log_a_sha = fx["parse_log"](
+        "d1_a_sha", mode="change", run_id="r14-d1-a", in_dir=fx["B_pre"], out_dir=fx["B"], input_ioc_sha=a_ioc_sha
+    )
+    rc_as, rep_as, _ = _run_audit(
+        "compare-projects", fx["A"], fx["B"], "--mode", "change",
+        "--expect", fx["expect"], "--log-report", log_a_sha, "--pre-gen-dir", fx["B_pre"],
+    )
+    assert rc_as == 1 and rep_as["status"] == "FAIL", rep_as
+    assert "input_ioc_digest_mismatch:x.ioc" in rep_as["failure_reasons"]
+
+    # 4. Positive: UTF-8 BOM + CRLF raw-byte input IOC & uppercase hex digest -> PASS
+    bom_crlf = (
+        b"\xef\xbb\xbf"
+        + (fx["B_pre"] / "x.ioc").read_text(encoding="utf-8").replace("\n", "\r\n").encode("utf-8")
+    )
+    b_pre_bom = fx["write_proj"](tmp_path / "B_pre_bom", ioc_bytes_override=bom_crlf, src_baud="9600")
+    upper_sha = hashlib.sha256(bom_crlf).hexdigest().upper()
+    _, _, log_bom = fx["parse_log"](
+        "d1_bom_ok", mode="change", run_id="r14-d1-bom", in_dir=b_pre_bom, out_dir=fx["B"], input_ioc_sha=upper_sha
+    )
+    rc_bom, rep_bom, _ = _run_audit(
+        "compare-projects", fx["A"], fx["B"], "--mode", "change",
+        "--expect", fx["expect"], "--log-report", log_bom, "--pre-gen-dir", b_pre_bom,
+    )
+    assert rc_bom == 0 and rep_bom["status"] == "PASS", rep_bom
+
+    # 5. Missing input_ioc_sha256, non-64-hex format, or missing --pre-gen-dir in change mode -> BLOCKED
+    _, _, log_no_ioc_sha = fx["parse_log"](
+        "d1_no_sha", mode="change", run_id="r14-d1-nosha", in_dir=fx["B_pre"], out_dir=fx["B"], omit_input_ioc_sha=True
+    )
+    rc_ns, rep_ns, _ = _run_audit(
+        "compare-projects", fx["A"], fx["B"], "--mode", "change",
+        "--expect", fx["expect"], "--log-report", log_no_ioc_sha, "--pre-gen-dir", fx["B_pre"],
+    )
+    assert rc_ns == 2 and rep_ns["status"] == "BLOCKED", rep_ns
+    assert "log_missing_input_ioc_sha256" in rep_ns["blocked_reasons"]
+
+    _, _, log_bad_fmt = fx["parse_log"](
+        "d1_bad_fmt", mode="change", run_id="r14-d1-badfmt", in_dir=fx["B_pre"], out_dir=fx["B"], input_ioc_sha="xyz123"
+    )
+    rc_bf, rep_bf, _ = _run_audit(
+        "compare-projects", fx["A"], fx["B"], "--mode", "change",
+        "--expect", fx["expect"], "--log-report", log_bad_fmt, "--pre-gen-dir", fx["B_pre"],
+    )
+    assert rc_bf == 2 and rep_bf["status"] == "BLOCKED", rep_bf
+    assert "log_invalid_input_ioc_sha256_format" in rep_bf["blocked_reasons"]
+
+    rc_nopre, rep_nopre, _ = _run_audit(
+        "compare-projects", fx["A"], fx["B"], "--mode", "change",
+        "--expect", fx["expect"], "--log-report", fx["log_b"],
+    )
+    assert rc_nopre == 2 and rep_nopre["status"] == "BLOCKED", rep_nopre
+    assert "change_mode_requires_pre_gen_dir" in rep_nopre["blocked_reasons"]
+
+    # 6. Multi-IOC directory without explicit selection -> BLOCKED (never defaults to first); unsafe --ioc -> FAIL
+    ref_multi = fx["write_proj"](tmp_path / "ref_multi", ioc_baud="9600", src_baud="9600", extra_files={"other.ioc": "File.Version=6\n"})
+    a_multi = fx["write_proj"](tmp_path / "a_multi", ioc_baud="9600", src_baud="9600", extra_files={"other.ioc": "File.Version=6\n"})
+    _, _, log_multi = fx["parse_log"](
+        "d1_multi", mode="control", run_id="r14-d1-multi", in_dir=ref_multi, out_dir=a_multi
+    )
+    rc_amb, rep_amb, _ = _run_audit(
+        "compare-projects", ref_multi, a_multi, "--mode", "control", "--log-report", log_multi
+    )
+    assert rc_amb == 2 and rep_amb["status"] == "BLOCKED", rep_amb
+    assert any(r.startswith("ambiguous_multiple_ioc_files:") for r in rep_amb["blocked_reasons"]), rep_amb
+
+    rc_sel, rep_sel, _ = _run_audit(
+        "compare-projects", ref_multi, a_multi, "--mode", "control", "--log-report", log_multi, "--ioc", "x.ioc"
+    )
+    assert rc_sel == 0 and rep_sel["status"] == "PASS", rep_sel
+
+    rc_esc, rep_esc, _ = _run_audit(
+        "compare-projects", ref_multi, a_multi, "--mode", "control", "--log-report", log_multi, "--ioc", "../escape.ioc"
+    )
+    assert rc_esc == 1 and rep_esc["status"] == "FAIL", rep_esc
+    assert any(r.startswith("unsafe_ioc_path:") for r in rep_esc["failure_reasons"]), rep_esc
+
+
+@pytest.fixture(scope="module")
+def _r14_shared_fixture(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
+    """Read-only baseline fixture shared across D2 and R1.5 CLI cases."""
+    return _build_r14_fixture(tmp_path_factory.mktemp("r14_d2_base"))
+
+
+@pytest.mark.parametrize("target_role", ["control", "change", "repeat", "prior"])
+@pytest.mark.parametrize(
+    "case_name,mutator,expected_rc,expected_status,expected_token",
+    [
+        ("omit_run_id", lambda p: p.pop("run_id", None), 2, "BLOCKED", "missing_run_id"),
+        ("omit_mode", lambda p: p.pop("mode", None), 2, "BLOCKED", "invalid_run_mode"),
+        ("omit_both", lambda p: (p.pop("run_id", None), p.pop("mode", None)), 2, "BLOCKED", "missing_run_id"),
+        ("null_run_id", lambda p: p.__setitem__("run_id", None), 2, "BLOCKED", "missing_run_id"),
+        ("blank_run_id", lambda p: p.__setitem__("run_id", "   "), 2, "BLOCKED", "missing_run_id"),
+        ("wrong_type_run_id", lambda p: p.__setitem__("run_id", 12345), 2, "BLOCKED", "missing_run_id"),
+        ("null_mode", lambda p: p.__setitem__("mode", None), 2, "BLOCKED", "invalid_run_mode"),
+        ("blank_mode", lambda p: p.__setitem__("mode", "  "), 2, "BLOCKED", "invalid_run_mode"),
+        ("wrong_type_mode", lambda p: p.__setitem__("mode", ["change"]), 2, "BLOCKED", "invalid_run_mode"),
+        ("unknown_mode", lambda p: p.__setitem__("mode", "deploy"), 2, "BLOCKED", "invalid_run_mode:deploy"),
+    ],
+)
+def test_r14_d2_run_identity(
+    tmp_path: Path,
+    _r14_shared_fixture: dict[str, Any],
+    target_role: str,
+    case_name: str,
+    mutator: Any,
+    expected_rc: int,
+    expected_status: str,
+    expected_token: str,
+) -> None:
+    """R1.4-D2：三模式主报告及 repeat 前次报告均严格校验 run_id 与 mode，逐字段缺失/空白/错类型/未知模式均 BLOCKED."""
+    fx = _r14_shared_fixture
+
+    src_log = {"control": fx["log_a"], "change": fx["log_b"], "repeat": fx["log_rep"], "prior": fx["log_b"]}[target_role]
+    data = json.loads(src_log.read_text(encoding="utf-8"))
+    mutator(data["provenance"])
+    mut_log = tmp_path / f"mut_{target_role}_{case_name}.json"
+    mut_log.write_text(json.dumps(data), encoding="utf-8")
+
+    if target_role == "control":
+        rc, rep, _ = _run_audit("compare-projects", fx["ref"], fx["A"], "--mode", "control", "--log-report", mut_log)
+    elif target_role == "change":
+        rc, rep, _ = _run_audit(
+            "compare-projects", fx["A"], fx["B"], "--mode", "change",
+            "--expect", fx["expect"], "--log-report", mut_log, "--pre-gen-dir", fx["B_pre"],
+        )
+    elif target_role == "repeat":
+        rc, rep, _ = _run_audit(
+            "compare-projects", fx["B"], fx["B_repeat"], "--mode", "repeat",
+            "--log-report", mut_log, "--prior-log-report", fx["log_b"],
+        )
+    else:
+        rc, rep, _ = _run_audit(
+            "compare-projects", fx["B"], fx["B_repeat"], "--mode", "repeat",
+            "--log-report", fx["log_rep"], "--prior-log-report", mut_log,
+        )
+
+    assert rc == expected_rc and rep["status"] == expected_status, (target_role, case_name, rep)
+    assert any(expected_token in r for r in rep["blocked_reasons"]), (target_role, case_name, rep["blocked_reasons"])
+
+    # Mode contradiction control (only once per run_role) + regression check on null/NOT_RUN/non-bool terminators
+    if target_role == "change" and case_name == "omit_both":
+        d_mis = json.loads(fx["log_b"].read_text(encoding="utf-8"))
+        d_mis["provenance"]["mode"] = "control"
+        mis_p = tmp_path / "mode_mismatch.json"
+        mis_p.write_text(json.dumps(d_mis), encoding="utf-8")
+        rc_m, rep_m, _ = _run_audit(
+            "compare-projects", fx["A"], fx["B"], "--mode", "change",
+            "--expect", fx["expect"], "--log-report", mis_p, "--pre-gen-dir", fx["B_pre"],
+        )
+        assert rc_m == 1 and rep_m["status"] == "FAIL", rep_m
+        assert "log_mode_mismatch:control!=change" in rep_m["failure_reasons"], rep_m["failure_reasons"]
+
+
+def test_r14_d3_required_generated_paths(tmp_path: Path) -> None:
+    """R1.4-D3：完整日志漏生成目标源码必须 FAIL，同尾工程外路径/异模块同名/重复非目标不能顶替，保护片段文件不误入 T."""
+    fx = _build_r14_fixture(tmp_path)
+
+    # 1. Primary D3 counterexample: usart.c changed on disk, dma.c exists, but full log ONLY records Core/Src/dma.c -> FAIL
+    _, _, log_only_dma = fx["parse_log"](
+        "d3_only_dma", mode="change", run_id="r14-d3-dma", in_dir=fx["B_pre"], out_dir=fx["B"], generated=["Core/Src/dma.c"]
+    )
+    rc_d3, rep_d3, _ = _run_audit(
+        "compare-projects", fx["A"], fx["B"], "--mode", "change",
+        "--expect", fx["expect"], "--log-report", log_only_dma, "--pre-gen-dir", fx["B_pre"],
+    )
+    assert rc_d3 == 1 and rep_d3["status"] == "FAIL", rep_d3
+    assert "required_generated_file_missing:Core/Src/usart.c" in rep_d3["failure_reasons"], rep_d3
+    assert rep_d3["generated_target_coverage"]["missing_in_log"] == ["Core/Src/usart.c"]
+
+    # 2. Repeated dma.c records cannot satisfy missing usart.c -> FAIL
+    _, _, log_dup_dma = fx["parse_log"](
+        "d3_dup_dma", mode="change", run_id="r14-d3-dupdma", in_dir=fx["B_pre"], out_dir=fx["B"],
+        generated=["Core/Src/dma.c", "Core/Src/dma.c", "Core/Src/dma.c"],
+    )
+    rc_dd, rep_dd, _ = _run_audit(
+        "compare-projects", fx["A"], fx["B"], "--mode", "change",
+        "--expect", fx["expect"], "--log-report", log_dup_dma, "--pre-gen-dir", fx["B_pre"],
+    )
+    assert rc_dd == 1 and "required_generated_file_missing:Core/Src/usart.c" in rep_dd["failure_reasons"]
+
+    # 3. Same filename in different module (OtherMod/Src/usart.c) cannot satisfy Core/Src/usart.c -> FAIL
+    b_other_mod = fx["write_proj"](
+        tmp_path / "B_other_mod", ioc_baud="57600", src_baud="57600",
+        extra_ioc_lines="PCC.Line=STM32F103\n",
+        extra_files={"OtherMod/Src/usart.c": "void other(void) {}\n"},
+    )
+    b_pre_other = fx["write_proj"](
+        tmp_path / "B_pre_other", ioc_baud="57600", src_baud="9600",
+        extra_files={"OtherMod/Src/usart.c": "void other(void) {}\n"},
+    )
+    a_other = fx["write_proj"](
+        tmp_path / "A_other", ioc_baud="9600", src_baud="9600",
+        extra_ioc_lines="PCC.Line=STM32F103\n",
+        extra_files={"OtherMod/Src/usart.c": "void other(void) {}\n"},
+    )
+    _, _, log_other_mod = fx["parse_log"](
+        "d3_other_mod", mode="change", run_id="r14-d3-othermod", in_dir=b_pre_other, out_dir=b_other_mod,
+        generated=["OtherMod/Src/usart.c", "Core/Src/dma.c"],
+    )
+    rc_om, rep_om, _ = _run_audit(
+        "compare-projects", a_other, b_other_mod, "--mode", "change",
+        "--expect", fx["expect"], "--log-report", log_other_mod, "--pre-gen-dir", b_pre_other,
+    )
+    assert rc_om == 1 and "required_generated_file_missing:Core/Src/usart.c" in rep_om["failure_reasons"]
+
+    # 4. Outside-project same-tail path (C:\outside\Core\Src\usart.c) rejected before redaction -> FAIL (with dma.c) / BLOCKED (alone)
+    outside_usart = (tmp_path / "outside_other_proj" / "Core" / "Src" / "usart.c")
+    rc_lo1, rep_lo1, log_out_mix = fx["parse_log"](
+        "d3_outside_mix", mode="change", run_id="r14-d3-outmix", in_dir=fx["B_pre"], out_dir=fx["B"],
+        raw_generated_lines=[str(outside_usart), str(fx["B"] / "Core" / "Src" / "dma.c")],
+    )
+    assert rc_lo1 == 0 and rep_lo1["generated_records"]["outside_project_count"] == 1
+    assert "Core/Src/usart.c" not in rep_lo1["generated_records"]["unique_source_header_paths"]
+    rc_omx, rep_omx, _ = _run_audit(
+        "compare-projects", fx["A"], fx["B"], "--mode", "change",
+        "--expect", fx["expect"], "--log-report", log_out_mix, "--pre-gen-dir", fx["B_pre"],
+    )
+    assert rc_omx == 1 and "required_generated_file_missing:Core/Src/usart.c" in rep_omx["failure_reasons"]
+
+    rc_lo2, rep_lo2, log_out_only = fx["parse_log"](
+        "d3_outside_only", mode="change", run_id="r14-d3-outonly", in_dir=fx["B_pre"], out_dir=fx["B"],
+        raw_generated_lines=[str(outside_usart)],
+    )
+    assert rc_lo2 == 2 and rep_lo2["status"] == "BLOCKED"
+    rc_oo, rep_oo, _ = _run_audit(
+        "compare-projects", fx["A"], fx["B"], "--mode", "change",
+        "--expect", fx["expect"], "--log-report", log_out_only, "--pre-gen-dir", fx["B_pre"],
+    )
+    assert rc_oo == 2 and rep_oo["status"] == "BLOCKED", rep_oo
+    assert "generated_path_ownership_unverified" in rep_oo["blocked_reasons"]
+
+    # 5. Dual source targets: both present -> PASS; missing second target -> FAIL listing exact missing file
+    a_dual = fx["write_proj"](tmp_path / "A_dual", ioc_baud="9600", src_baud="9600", extra_files={"Core/Src/gpio.c": "int s = 1;\n"})
+    pre_dual = fx["write_proj"](tmp_path / "B_pre_dual", ioc_baud="57600", src_baud="9600", extra_files={"Core/Src/gpio.c": "int s = 1;\n"})
+    b_dual = fx["write_proj"](tmp_path / "B_dual", ioc_baud="57600", src_baud="57600", extra_files={"Core/Src/gpio.c": "int s = 2;\n"})
+    exp_dual = tmp_path / "exp_dual.json"
+    exp_dual.write_text(
+        json.dumps(
+            {
+                "target_files": ["x.ioc", "Core/Src/usart.c", "Core/Src/gpio.c"],
+                "allowed_ioc_keys": ["USART3.BaudRate"],
+                "expected_ioc_values": {"USART3.BaudRate": "57600"},
+                "expected_snippets": {
+                    "Core/Src/usart.c": ["huart3.Init.BaudRate = 57600;"],
+                    "Core/Src/gpio.c": ["int s = 2;"],
+                    "Core/Inc/main.h": ["#define LED_Pin GPIO_PIN_13"],  # protection-only, NOT in target_files!
+                    "Core/Src/dma.c": ["void MX_DMA_Init(void)"],  # protection-only, NOT in target_files!
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    _, _, log_dual_ok = fx["parse_log"](
+        "d3_dual_ok", mode="change", run_id="r14-d3-dualok", in_dir=pre_dual, out_dir=b_dual,
+        generated=["Core/Src/usart.c", "Core/Src/gpio.c"],
+    )
+    rc_dok, rep_dok, _ = _run_audit(
+        "compare-projects", a_dual, b_dual, "--mode", "change",
+        "--expect", exp_dual, "--log-report", log_dual_ok, "--pre-gen-dir", pre_dual,
+    )
+    assert rc_dok == 0 and rep_dok["status"] == "PASS", rep_dok
+
+    _, _, log_dual_miss = fx["parse_log"](
+        "d3_dual_miss", mode="change", run_id="r14-d3-dualmiss", in_dir=pre_dual, out_dir=b_dual,
+        generated=["Core/Src/usart.c"],
+    )
+    rc_dm, rep_dm, _ = _run_audit(
+        "compare-projects", a_dual, b_dual, "--mode", "change",
+        "--expect", exp_dual, "--log-report", log_dual_miss, "--pre-gen-dir", pre_dual,
+    )
+    assert rc_dm == 1 and "required_generated_file_missing:Core/Src/gpio.c" in rep_dm["failure_reasons"], rep_dm
+
+    # 6. Positive: Chinese + spaces path with Windows backslash separators -> PASS and zero abs-path leak
+    zh_root = tmp_path / "中文 目录 03" / "工程 副本"
+    a_zh = fx["write_proj"](zh_root / "A", ioc_baud="9600", src_baud="9600")
+    pre_zh = fx["write_proj"](zh_root / "B_pre", ioc_baud="57600", src_baud="9600")
+    b_zh = fx["write_proj"](zh_root / "B", ioc_baud="57600", src_baud="57600")
+    win_gen_path = str((b_zh / "Core" / "Src" / "usart.c").resolve())
+    _, _, log_zh = fx["parse_log"](
+        "d3_zh_ok", mode="change", run_id="r14-d3-zh", in_dir=pre_zh, out_dir=b_zh,
+        raw_generated_lines=[win_gen_path],
+    )
+    rc_zh, rep_zh, raw_zh = _run_audit(
+        "compare-projects", a_zh, b_zh, "--mode", "change",
+        "--expect", fx["expect"], "--log-report", log_zh, "--pre-gen-dir", pre_zh,
+    )
+    assert rc_zh == 0 and rep_zh["status"] == "PASS", rep_zh
+    _assert_no_abs_paths(raw_zh, tmp_path)
+
+
+def test_r14_d4_ioc_source_agreement(tmp_path: Path) -> None:
+    """R1.4-D4：同一预期约束输入/输出 IOC 与有效源码，拦输出漂移、反向输入错、重复键掩盖与缺预期，放行合法 I2C/规范化映射."""
+    fx = _build_r14_fixture(tmp_path)
+
+    # 1. Primary D4 counterexample: B_pre=57600, output B IOC=38400 (recomputed output tree sha), source still 57600 -> FAIL
+    b_38400 = fx["write_proj"](tmp_path / "B_38400", ioc_baud="38400", src_baud="57600")
+    _, _, log_d4 = fx["parse_log"](
+        "d4_out_38400", mode="change", run_id="r14-d4-out", in_dir=fx["B_pre"], out_dir=b_38400
+    )
+    rc_d4, rep_d4, _ = _run_audit(
+        "compare-projects", fx["A"], b_38400, "--mode", "change",
+        "--expect", fx["expect"], "--log-report", log_d4, "--pre-gen-dir", fx["B_pre"],
+    )
+    assert rc_d4 == 1 and rep_d4["status"] == "FAIL", rep_d4
+    assert any(
+        r.startswith("output_ioc_value_mismatch:USART3.BaudRate:") and "38400" in r
+        for r in rep_d4["failure_reasons"]
+    ), rep_d4["failure_reasons"]
+    assert "log_output_snapshot_mismatch" not in rep_d4["failure_reasons"]
+    assert "log_input_snapshot_mismatch" not in rep_d4["failure_reasons"]
+
+    # 2. Reverse single-defect: B_pre IOC=38400 (recomputed input tree & IOC sha), output IOC=57600, source=57600 -> FAIL
+    b_pre_38400 = fx["write_proj"](tmp_path / "B_pre_38400", ioc_baud="38400", src_baud="9600")
+    _, _, log_d4_rev = fx["parse_log"](
+        "d4_in_38400", mode="change", run_id="r14-d4-in", in_dir=b_pre_38400, out_dir=fx["B"]
+    )
+    rc_rev, rep_rev, _ = _run_audit(
+        "compare-projects", fx["A"], fx["B"], "--mode", "change",
+        "--expect", fx["expect"], "--log-report", log_d4_rev, "--pre-gen-dir", b_pre_38400,
+    )
+    assert rc_rev == 1 and rep_rev["status"] == "FAIL", rep_rev
+    assert any(
+        r.startswith("input_ioc_value_mismatch:USART3.BaudRate:") and "38400" in r
+        for r in rep_rev["failure_reasons"]
+    ), rep_rev["failure_reasons"]
+    assert "input_ioc_digest_mismatch:x.ioc" not in rep_rev["failure_reasons"]
+
+    # 3. Source mismatch while both IOCs are 57600 (old value / comment-only / overwritten) -> FAIL
+    b_src_old = fx["write_proj"](tmp_path / "B_src_old", ioc_baud="57600", src_baud="9600")
+    _, _, log_so = fx["parse_log"]("d4_src_old", mode="change", run_id="r14-d4-so", in_dir=fx["B_pre"], out_dir=b_src_old)
+    rc_so, rep_so, _ = _run_audit(
+        "compare-projects", fx["A"], b_src_old, "--mode", "change",
+        "--expect", fx["expect"], "--log-report", log_so, "--pre-gen-dir", fx["B_pre"],
+    )
+    assert rc_so == 1 and rep_so["status"] == "FAIL", rep_so
+    assert any("expected_active_code_missing:Core/Src/usart.c" == r for r in rep_so["failure_reasons"])
+
+    # 4. Duplicate key hiding (38400 followed by 57600 in output IOC) -> FAIL (never masked by last-wins!)
+    b_dup = fx["write_proj"](
+        tmp_path / "B_dup_key", ioc_baud="38400", src_baud="57600", extra_ioc_lines="USART3.BaudRate=57600\n"
+    )
+    _, _, log_dup = fx["parse_log"]("d4_dup", mode="change", run_id="r14-d4-dup", in_dir=fx["B_pre"], out_dir=b_dup)
+    rc_dk, rep_dk, _ = _run_audit(
+        "compare-projects", fx["A"], b_dup, "--mode", "change",
+        "--expect", fx["expect"], "--log-report", log_dup, "--pre-gen-dir", fx["B_pre"],
+    )
+    assert rc_dk == 1 and rep_dk["status"] == "FAIL", rep_dk
+    assert any("duplicate_ioc_keys_in_output" in r and "USART3.BaudRate" in r for r in rep_dk["failure_reasons"]), rep_dk
+
+    # 5. Missing expected_ioc_values or uncovered allowed_ioc_keys -> BLOCKED
+    exp_no_vals = tmp_path / "exp_no_vals.json"
+    exp_no_vals.write_text(
+        json.dumps(
+            {
+                "target_files": ["x.ioc", "Core/Src/usart.c"],
+                "allowed_ioc_keys": ["USART3.BaudRate"],
+                "expected_snippets": {"Core/Src/usart.c": ["huart3.Init.BaudRate = 57600;"]},
+            }
+        ),
+        encoding="utf-8",
+    )
+    rc_nv, rep_nv, _ = _run_audit(
+        "compare-projects", fx["A"], fx["B"], "--mode", "change",
+        "--expect", exp_no_vals, "--log-report", fx["log_b"], "--pre-gen-dir", fx["B_pre"],
+    )
+    assert rc_nv == 2 and rep_nv["status"] == "BLOCKED", rep_nv
+    assert "expect_manifest_missing_expected_ioc_values" in rep_nv["blocked_reasons"]
+
+    # 6. Positive C04 non-literal mapping: I2C1.I2C_Mode=I2C_Standard <-> hi2c1.Init.ClockSpeed = 100000; -> PASS
+    a_i2c = fx["write_proj"](
+        tmp_path / "A_i2c", extra_ioc_lines="I2C1.I2C_Mode=I2C_Fast\n",
+        extra_files={"Core/Src/i2c.c": "void MX_I2C1_Init(void) {\n  hi2c1.Init.ClockSpeed = 400000;\n}\n"},
+    )
+    pre_i2c = fx["write_proj"](
+        tmp_path / "B_pre_i2c", extra_ioc_lines="I2C1.I2C_Mode=I2C_Standard\n",
+        extra_files={"Core/Src/i2c.c": "void MX_I2C1_Init(void) {\n  hi2c1.Init.ClockSpeed = 400000;\n}\n"},
+    )
+    b_i2c = fx["write_proj"](
+        tmp_path / "B_i2c", extra_ioc_lines="I2C1.I2C_Mode=I2C_Standard\n",
+        extra_files={"Core/Src/i2c.c": "void MX_I2C1_Init(void) {\n  hi2c1.Init.ClockSpeed = 100000;\n}\n"},
+    )
+    exp_i2c = tmp_path / "exp_i2c.json"
+    exp_i2c.write_text(
+        json.dumps(
+            {
+                "target_files": ["x.ioc", "Core/Src/i2c.c"],
+                "allowed_ioc_keys": ["I2C1.I2C_Mode"],
+                "expected_ioc_values": {"I2C1.I2C_Mode": "I2C_Standard"},
+                "expected_snippets": {"Core/Src/i2c.c": ["hi2c1.Init.ClockSpeed = 100000;"]},
+                "forbidden_snippets": {"Core/Src/i2c.c": ["hi2c1.Init.ClockSpeed = 400000;"]},
+            }
+        ),
+        encoding="utf-8",
+    )
+    _, _, log_i2c = fx["parse_log"](
+        "d4_i2c_ok", mode="change", run_id="r14-d4-i2c", in_dir=pre_i2c, out_dir=b_i2c, generated=["Core/Src/i2c.c"]
+    )
+    rc_i2c, rep_i2c, _ = _run_audit(
+        "compare-projects", a_i2c, b_i2c, "--mode", "change",
+        "--expect", exp_i2c, "--log-report", log_i2c, "--pre-gen-dir", pre_i2c,
+    )
+    assert rc_i2c == 0 and rep_i2c["status"] == "PASS", rep_i2c
+
+    # 7. Explicit pre/post normalization passes ONLY when declared; undocumented "2-1" vs "1" fails (no numeric guessing!)
+    a_tim = fx["write_proj"](
+        tmp_path / "A_tim", extra_ioc_lines="TIM3.Prescaler=4-1\n",
+        extra_files={"Core/Src/tim.c": "void MX_TIM3_Init(void) {\n  htim3.Init.Prescaler = 4-1;\n}\n"},
+    )
+    pre_tim = fx["write_proj"](
+        tmp_path / "B_pre_tim", extra_ioc_lines="TIM3.Prescaler=2-1\n",
+        extra_files={"Core/Src/tim.c": "void MX_TIM3_Init(void) {\n  htim3.Init.Prescaler = 4-1;\n}\n"},
+    )
+    b_tim = fx["write_proj"](
+        tmp_path / "B_tim", extra_ioc_lines="TIM3.Prescaler=1\n",
+        extra_files={"Core/Src/tim.c": "void MX_TIM3_Init(void) {\n  htim3.Init.Prescaler = 1;\n}\n"},
+    )
+    _, _, log_tim = fx["parse_log"](
+        "d4_tim", mode="change", run_id="r14-d4-tim", in_dir=pre_tim, out_dir=b_tim, generated=["Core/Src/tim.c"]
+    )
+    exp_tim_strict = tmp_path / "exp_tim_strict.json"
+    exp_tim_strict.write_text(
+        json.dumps(
+            {
+                "target_files": ["x.ioc", "Core/Src/tim.c"],
+                "allowed_ioc_keys": ["TIM3.Prescaler"],
+                "expected_ioc_values": {"TIM3.Prescaler": "2-1"},
+                "expected_snippets": {"Core/Src/tim.c": ["htim3.Init.Prescaler = 1;"]},
+            }
+        ),
+        encoding="utf-8",
+    )
+    rc_ts, rep_ts, _ = _run_audit(
+        "compare-projects", a_tim, b_tim, "--mode", "change",
+        "--expect", exp_tim_strict, "--log-report", log_tim, "--pre-gen-dir", pre_tim,
+    )
+    assert rc_ts == 1 and any("output_ioc_value_mismatch:TIM3.Prescaler:" in r for r in rep_ts["failure_reasons"])
+
+    exp_tim_doc = tmp_path / "exp_tim_doc.json"
+    exp_tim_doc.write_text(
+        json.dumps(
+            {
+                "target_files": ["x.ioc", "Core/Src/tim.c"],
+                "allowed_ioc_keys": ["TIM3.Prescaler"],
+                "expected_ioc_values": {
+                    "TIM3.Prescaler": {"pre": "2-1", "post": "1", "reason": "CubeMX normalizes constant expression"}
+                },
+                "expected_snippets": {"Core/Src/tim.c": ["htim3.Init.Prescaler = 1;"]},
+            }
+        ),
+        encoding="utf-8",
+    )
+    rc_td, rep_td, _ = _run_audit(
+        "compare-projects", a_tim, b_tim, "--mode", "change",
+        "--expect", exp_tim_doc, "--log-report", log_tim, "--pre-gen-dir", pre_tim,
+    )
+    assert rc_td == 0 and rep_td["status"] == "PASS", rep_td
+
+
+def test_r14_d5_repeat_prior_required(tmp_path: Path) -> None:
+    """R1.4-D5：repeat 必须同时提供两轮独立报告，缺前次报告 BLOCKED，恢复通过，错组 FAIL，前次未解日志限制为 CONDITIONAL_PASS."""
+    fx = _build_r14_fixture(tmp_path)
+
+    # 1. Primary D5 single-defect counterexample: omit --prior-log-report -> BLOCKED / missing_prior_log_report
+    rc_d5, rep_d5, _ = _run_audit(
+        "compare-projects", fx["B"], fx["B_repeat"], "--mode", "repeat", "--log-report", fx["log_rep"]
+    )
+    assert rc_d5 == 2 and rep_d5["status"] == "BLOCKED", rep_d5
+    assert "missing_prior_log_report" in rep_d5["blocked_reasons"], rep_d5["blocked_reasons"]
+
+    # 2. Restore complete B log as --prior-log-report -> PASS
+    rc_ok, rep_ok, _ = _run_audit(
+        "compare-projects", fx["B"], fx["B_repeat"], "--mode", "repeat",
+        "--log-report", fx["log_rep"], "--prior-log-report", fx["log_b"],
+    )
+    assert rc_ok == 0 and rep_ok["status"] == "PASS", rep_ok
+
+    # 3. Wrong group A report as prior -> FAIL / prior_log_output_snapshot_mismatch
+    rc_wg, rep_wg, _ = _run_audit(
+        "compare-projects", fx["B"], fx["B_repeat"], "--mode", "repeat",
+        "--log-report", fx["log_rep"], "--prior-log-report", fx["log_a"],
+    )
+    assert rc_wg == 1 and rep_wg["status"] == "FAIL", rep_wg
+    assert "prior_log_output_snapshot_mismatch" in rep_wg["failure_reasons"], rep_wg["failure_reasons"]
+
+    # 4. Self-compared report, reused run_id, or copied log content with new run_id -> BLOCKED
+    rc_self, rep_self, _ = _run_audit(
+        "compare-projects", fx["B"], fx["B_repeat"], "--mode", "repeat",
+        "--log-report", fx["log_rep"], "--prior-log-report", fx["log_rep"],
+    )
+    assert rc_self == 2 and rep_self["status"] == "BLOCKED", rep_self
+    assert "repeat_self_compared_log_report" in rep_self["blocked_reasons"]
+
+    reused_id = json.loads(fx["log_b"].read_text(encoding="utf-8"))
+    reused_id["provenance"]["run_id"] = "r14-run-rep"
+    reused_id_p = tmp_path / "prior_reused_id.json"
+    reused_id_p.write_text(json.dumps(reused_id), encoding="utf-8")
+    rc_rid, rep_rid, _ = _run_audit(
+        "compare-projects", fx["B"], fx["B_repeat"], "--mode", "repeat",
+        "--log-report", fx["log_rep"], "--prior-log-report", reused_id_p,
+    )
+    assert rc_rid == 2 and "repeat_reused_prior_run_id" in rep_rid["blocked_reasons"], rep_rid
+
+    copied_log = json.loads(fx["log_rep"].read_text(encoding="utf-8"))
+    copied_log["provenance"]["run_id"] = "r14-copied-new-id"
+    copied_log["provenance"]["output_snapshot_sha256"] = json.loads(fx["log_b"].read_text(encoding="utf-8"))["provenance"]["output_snapshot_sha256"]
+    copied_p = tmp_path / "prior_copied_content.json"
+    copied_p.write_text(json.dumps(copied_log), encoding="utf-8")
+    rc_cp, rep_cp, _ = _run_audit(
+        "compare-projects", fx["B"], fx["B_repeat"], "--mode", "repeat",
+        "--log-report", fx["log_rep"], "--prior-log-report", copied_p,
+    )
+    assert rc_cp == 2 and "repeat_reused_prior_log_content" in rep_cp["blocked_reasons"], rep_cp
+
+    # 5. Missing file / empty {} / null / excerpt / timed_out prior report -> BLOCKED; failed prior -> FAIL
+    for lbl, payload in (
+        ("empty", "{}"),
+        ("null", "null"),
+        ("status_only", '{"status":"PASS"}'),
+    ):
+        bp = tmp_path / f"prior_{lbl}.json"
+        bp.write_text(payload, encoding="utf-8")
+        rc_b, rep_b, _ = _run_audit(
+            "compare-projects", fx["B"], fx["B_repeat"], "--mode", "repeat",
+            "--log-report", fx["log_rep"], "--prior-log-report", bp,
+        )
+        assert rc_b == 2 and rep_b["status"] == "BLOCKED", (lbl, rep_b)
+
+    rc_nf, rep_nf, _ = _run_audit(
+        "compare-projects", fx["B"], fx["B_repeat"], "--mode", "repeat",
+        "--log-report", fx["log_rep"], "--prior-log-report", tmp_path / "nonexistent.json",
+    )
+    assert rc_nf == 2 and "prior_log_report_not_found" in rep_nf["blocked_reasons"]
+
+    _, _, prior_fail = fx["parse_log"](
+        "d5_prior_fail", mode="change", run_id="r14-d5-pfail", in_dir=fx["B_pre"], out_dir=fx["B"], exit_code=1
+    )
+    rc_pf, rep_pf, _ = _run_audit(
+        "compare-projects", fx["B"], fx["B_repeat"], "--mode", "repeat",
+        "--log-report", fx["log_rep"], "--prior-log-report", prior_fail,
+    )
+    assert rc_pf == 1 and rep_pf["status"] == "FAIL", rep_pf
+    assert any(r.startswith("prior_log_failed:") for r in rep_pf["failure_reasons"])
+
+    # 6. Prior CONDITIONAL_PASS (unexplained CodeEngine:255) + clean repeat PASS -> combined CONDITIONAL_PASS (never PASS!)
+    _, _, prior_cond = fx["parse_log"](
+        "d5_prior_cond", mode="change", run_id="r14-d5-pcond", in_dir=fx["B_pre"], out_dir=fx["B"],
+        extra_lines="2026-12-26 10:00:02,100 [ERROR] CodeEngine:255 - [Ljava.lang.StackTraceElement;@1\n",
+    )
+    rc_pc, rep_pc, _ = _run_audit(
+        "compare-projects", fx["B"], fx["B_repeat"], "--mode", "repeat",
+        "--log-report", fx["log_rep"], "--prior-log-report", prior_cond,
+    )
+    assert rc_pc == 0 and rep_pc["status"] == "CONDITIONAL_PASS", rep_pc
+
+
+# R1.5: use the actual standalone CLI and independent manifests/logs for every variant.
+def _r15_json(path: Path, obj: dict[str, Any]) -> Path:
+    path.write_text(json.dumps(obj), encoding="utf-8")
+    return path
+
+
+def _r15_change(
+    fx: dict[str, Any], report: Path, *, expect: Path | None = None, extra: tuple[str, ...] = ()
+) -> tuple[int, dict[str, Any]]:
+    rc, data, raw = _run_audit(
+        "compare-projects", fx["A"], fx["B"], "--mode", "change", "--log-report", report,
+        "--expect", expect or fx["expect"], "--pre-gen-dir", fx["B_pre"], *extra,
+    )
+    _assert_no_abs_paths(raw, fx["A"], fx["B"])
+    return rc, data
+
+
+def _r15_repeat(
+    fx: dict[str, Any], prior: Path, current: Path | None = None
+) -> tuple[int, dict[str, Any]]:
+    rc, data, raw = _run_audit(
+        "compare-projects", fx["B"], fx["B_repeat"], "--mode", "repeat",
+        "--prior-log-report", prior, "--log-report", current or fx["log_rep"],
+    )
+    _assert_no_abs_paths(raw, fx["B"], fx["B_repeat"])
+    return rc, data
+
+
+@pytest.mark.parametrize("root", ["absent", "missing", "A"])
+def test_r15_unbound_generation_root(tmp_path: Path, _r14_shared_fixture, root: str) -> None:
+    fx = _r14_shared_fixture
+    prov = json.loads(fx["log_b"].read_text(encoding="utf-8"))["provenance"]
+    log = tmp_path / "foreign.log"
+    path = fx["A"] / "Core/Src/usart.c"
+    log.write_text(f"Generated code: {path}\nEnd Cube IDE services\nOK\nBye bye\n", encoding="utf-8")
+    args = [] if root == "absent" else ["--project-dir", fx.get(root, tmp_path / "missing")]
+    _, parsed, raw = _run_audit(
+        "parse-cubemx-log", log, "--mode", "change", "--run-id", "other", "--exit-code", "0",
+        "--input-ioc-sha256", prov["input_ioc_sha256"],
+        "--input-snapshot-sha256", prov["input_snapshot_sha256"],
+        "--output-snapshot-sha256", prov["output_snapshot_sha256"], *args,
+    )
+    _assert_no_abs_paths(raw, fx["A"])
+    rc, result = _r15_change(fx, _r15_json(tmp_path / "wrong.json", parsed))
+    if root == "A":
+        assert rc == 1 and "generated_project_snapshot_mismatch" in result["failure_reasons"], result
+    else:
+        assert rc == 2 and "generated_path_ownership_unverified" in result["blocked_reasons"], result
+    assert not result["generated_target_coverage"]["matched_in_log"]
+
+
+@pytest.mark.parametrize("keys", [None, [], "USART3.BaudRate", [123]])
+def test_r15_missing_ioc_scope(tmp_path: Path, _r14_shared_fixture, keys) -> None:
+    fx = _r14_shared_fixture
+    exp = json.loads(fx["expect"].read_text(encoding="utf-8"))
+    del exp["allowed_ioc_keys"]
+    if keys is not None:
+        exp["allowed_ioc_keys"] = keys
+    rc, result = _r15_change(fx, fx["log_b"], expect=_r15_json(tmp_path / "exp.json", exp))
+    assert rc == 2 and "invalid_or_missing_ioc_scope" in result["blocked_reasons"], result
+
+
+@pytest.mark.parametrize("which", ["pre", "post", "selector", "manifest", "valid"])
+def test_r15_ioc_identity(tmp_path: Path, _r14_shared_fixture, which: str) -> None:
+    fx = _r14_shared_fixture.copy()
+    for role in ("A", "B_pre", "B"):
+        extra = "38400" if (role, which) in {("B_pre", "pre"), ("B", "post")} else "57600"
+        fx[role] = fx["write_proj"](
+            tmp_path / role, ioc_baud="9600" if role == "A" else "57600",
+            src_baud="57600" if role == "B" else "9600",
+            extra_files={"y.ioc": f"USART3.BaudRate={extra}\n"},
+        )
+    exp = json.loads(fx["expect"].read_text(encoding="utf-8"))
+    args = ()
+    conflict = which in {"selector", "manifest"}
+    if which == "selector":
+        args = ("--ioc", "y.ioc")
+    if which == "manifest":
+        exp["ioc_file"] = "y.ioc"
+    _, _, report = fx["parse_log"](
+        f"multi_{which}", mode="change", run_id="multi", in_dir=fx["B_pre"], out_dir=fx["B"],
+        ioc_name="y.ioc" if conflict else "x.ioc",
+    )
+    rc, result = _r15_change(fx, report, expect=_r15_json(tmp_path / "exp.json", exp), extra=args)
+    if which == "valid":
+        assert rc == 0 and result["status"] == "PASS", result
+    elif conflict:
+        assert rc == 2 and "conflicting_ioc_selection" in result["blocked_reasons"], result
+    else:
+        assert rc == 1 and "unauthorized_ioc_change:y.ioc" in result["failure_reasons"], result
+
+
+@pytest.mark.parametrize("snippets", [{"Core/Src/usart.c": []}, {"Core/Src/dma.c": ["void MX_DMA_Init"]}])
+def test_r15_missing_target_assertion(tmp_path: Path, _r14_shared_fixture, snippets) -> None:
+    fx = _r14_shared_fixture.copy()
+    fx["B"] = fx["write_proj"](tmp_path / "B", ioc_baud="57600", src_baud="57600")
+    src = fx["B"] / "Core/Src/usart.c"
+    src.write_bytes(src.read_bytes().replace(b"huart3.Init.BaudRate = 57600;", b"/* omitted */"))
+    exp = json.loads(fx["expect"].read_text(encoding="utf-8"))
+    exp["expected_snippets"] = snippets
+    _, _, report = fx["parse_log"](
+        tmp_path.name, mode="change", run_id="absent", in_dir=fx["B_pre"], out_dir=fx["B"],
+    )
+    rc, result = _r15_change(fx, report, expect=_r15_json(tmp_path / "exp.json", exp))
+    assert rc == 2 and "missing_target_assertion:Core/Src/usart.c" in result["blocked_reasons"], result
+
+
+@pytest.mark.parametrize("role", ["prior", "current"])
+@pytest.mark.parametrize("digest", ["upper_copy", "short", "  ", "g" * 64])
+def test_r15_log_digest(tmp_path: Path, _r14_shared_fixture, role: str, digest: str) -> None:
+    fx = _r14_shared_fixture
+    prior, current = (json.loads(fx[k].read_text(encoding="utf-8")) for k in ("log_b", "log_rep"))
+    target, other = (prior, current) if role == "prior" else (current, prior)
+    copied = digest == "upper_copy"
+    target["provenance"]["log_sha256"] = other["provenance"]["log_sha256"].upper() if copied else digest
+    rc, result = _r15_repeat(
+        fx, _r15_json(tmp_path / "prior.json", prior), _r15_json(tmp_path / "current.json", current)
+    )
+    reason = "repeat_reused_prior_log_content" if copied else "invalid_log_sha256"
+    assert rc == 2 and any(reason in item for item in result["blocked_reasons"]), result
+
+
+@pytest.mark.parametrize("path", ["Core/Src/missing.c", "../other.c", ""])
+def test_r15_prior_generated_paths(tmp_path: Path, _r14_shared_fixture, path: str) -> None:
+    fx = _r14_shared_fixture
+    prior = json.loads(fx["log_b"].read_text(encoding="utf-8"))
+    prior["generated_records"]["unique_source_header_paths"][0] = path
+    rc, result = _r15_repeat(fx, _r15_json(tmp_path / "prior.json", prior))
+    if path.startswith("Core/"):
+        assert rc == 1 and f"prior_generated_file_missing_on_disk:{path}" in result["failure_reasons"]
+    else:
+        assert rc == 2 and any(
+            item.startswith("prior_invalid_generated_path_in_log:") for item in result["blocked_reasons"]
+        ), result
+
+
+@pytest.mark.parametrize("role", ["prior", "primary"])
+@pytest.mark.parametrize("exit_code", [0, 1])
+def test_r15_timeout_without_terminators(tmp_path: Path, _r14_shared_fixture, role: str, exit_code: int) -> None:
+    fx = _r14_shared_fixture
+    prov = json.loads(fx["log_b"].read_text(encoding="utf-8"))["provenance"]
+    log = tmp_path / "partial.log"
+    log.write_text("CubeMX starting\n", encoding="utf-8")
+    rc, parsed, _ = _run_audit(
+        "parse-cubemx-log", log, "--mode", "change", "--run-id", "timed", "--timed-out",
+        "--exit-code", str(exit_code), "--project-dir", fx["B"],
+        "--input-ioc-sha256", prov["input_ioc_sha256"],
+        "--input-snapshot-sha256", prov["input_snapshot_sha256"],
+        "--output-snapshot-sha256", prov["output_snapshot_sha256"],
+    )
+    assert rc == 2 and parsed["status"] == "BLOCKED"
+    path = _r15_json(tmp_path / "partial.json", parsed)
+    rc, result = _r15_repeat(fx, path) if role == "prior" else _r15_change(fx, path)
+    assert rc == 2 and result["blocked_reasons"] and not result["failure_reasons"], result
+
+
+def test_r15_no_source_target(tmp_path: Path, _r14_shared_fixture) -> None:
+    fx = _r14_shared_fixture.copy()
+    fx["B"] = fx["write_proj"](tmp_path / "B", ioc_baud="57600", src_baud="9600")
+    exp = json.loads(fx["expect"].read_text(encoding="utf-8"))
+    exp.update(
+        target_files=["x.ioc"], expected_snippets={"Core/Src/dma.c": ["void MX_DMA_Init"]},
+        forbidden_snippets={},
+    )
+    _, _, report = fx["parse_log"](
+        "no_src", mode="change", run_id="no-src", in_dir=fx["B_pre"], out_dir=fx["B"],
+        generated=["Core/Src/dma.c"],
+    )
+    rc, result = _r15_change(fx, report, expect=_r15_json(tmp_path / "exp.json", exp))
+    assert rc == 2 and "missing_generated_source_target" in result["blocked_reasons"], result
+
+
+@pytest.mark.parametrize("scope", ["absent", "scoped", "bad_scope"])
+def test_r15_unrequested_timer_change(tmp_path: Path, _r14_shared_fixture, scope: str) -> None:
+    fx = _r14_shared_fixture.copy()
+    fx["B"] = fx["write_proj"](
+        tmp_path / "B", ioc_baud="57600", src_baud="57600", extra_ioc_lines="TIM3.Prescaler=123\n"
+    )
+    exp = json.loads(fx["expect"].read_text(encoding="utf-8"))
+    keys = exp.pop("allowed_ioc_keys")
+    if scope != "absent":
+        exp["allowed_changes"] = {"x.ioc" if scope == "scoped" else "y.ioc": keys}
+    _, _, report = fx["parse_log"](
+        f"extra_{scope}", mode="change", run_id="extra", in_dir=fx["B_pre"], out_dir=fx["B"]
+    )
+    rc, result = _r15_change(fx, report, expect=_r15_json(tmp_path / "exp.json", exp))
+    if scope == "scoped":
+        assert rc == 1 and "unauthorized_ioc_key_change:x.ioc:TIM3.Prescaler" in result["failure_reasons"]
+    else:
+        assert rc == 2 and "invalid_or_missing_ioc_scope" in result["blocked_reasons"], result
+
+
+@pytest.mark.parametrize("field,bad", [
+    ("outside_project_count", "NaN"), ("unsafe_path_count", -1),
+    ("other_count", True), ("other_count", 5), ("unique_source_header_paths", None),
+])
+def test_r15_malformed_generation_records(tmp_path: Path, _r14_shared_fixture, field, bad) -> None:
+    fx = _r14_shared_fixture
+    prior = json.loads(fx["log_b"].read_text(encoding="utf-8"))
+    prior["generated_records"][field] = bad
+    path = _r15_json(tmp_path / "malformed.json", prior)
+    for rc, result in (_r15_change(fx, path), _r15_repeat(fx, path)):
+        assert rc == 2 and any("invalid_generated_records" in item for item in result["blocked_reasons"])
+
+
+def test_t4_resource_vs_dialog(tmp_path: Path) -> None:
+    root = _make_r1_p0_01_project(tmp_path / "proj")
+    env = _write_valid_env_json(tmp_path / "env.json")
+    data = json.loads(env.read_text())
+    data["tools"]["stm32cubemx"]["binary_version"] = "6.18.0-RC3"
+    for missing in (None, "databases", "packages"):
+        trial = json.loads(json.dumps(data))
+        trial["tools"]["stm32cubemx"]["bundled_db_version"] = "DB.6.0.180"
+        if missing:
+            trial["tools"]["stm32cube_firmware"][missing] = []
+        _, report, _ = _run_audit("preflight", root, "--env-json", _r15_json(env, trial))
+        assert report["compatibility"]["migration_dialog_risk"]
+        assert report["compatibility"]["upgrade_or_download_required"] is bool(missing)
+        assert report["generation_preflight"]["status"] == ("BLOCKED" if missing else "CONDITIONAL_PASS")
+
+
+@pytest.mark.parametrize(
+    "case", ["database", "header", "both", "trace", "startup", "allowed", "midrun", "dialog", "legacy"]
+)
+def test_t4_generation_guards(tmp_path: Path, case: str) -> None:
+    fx = _build_r14_fixture(tmp_path)
+    if case == "header":
+        for key in ("A", "B_pre"):
+            path = fx[key] / "Drivers/CMSIS/Include/driver.h"
+            path.parent.mkdir(parents=True)
+            path.write_text("/* keep */")
+    if case in ("database", "both", "allowed"):
+        for key in (("A", "B") if case == "both" else ("B",)):
+            path = fx[key] / "x.ioc"
+            path.write_text(path.read_text().replace("DB.6.0.150", "DB.6.0.180"))
+        if case == "allowed":
+            spec = json.loads(fx["expect"].read_text())
+            spec["allowed_ioc_keys"].append("MxDb.Version")
+            spec["expected_ioc_values"]["MxDb.Version"] = {
+                "pre": "DB.6.0.150", "post": "DB.6.0.180", "reason": "normalization"
+            }
+            _r15_json(fx["expect"], spec)
+    if case == "both":
+        _, _, log = fx["parse_log"]("ctrl", mode="control", run_id="ctrl", in_dir=fx["ref"], out_dir=fx["A"])
+        rc, control, _ = _run_audit("compare-projects", fx["ref"], fx["A"], "--mode", "control", "--log-report", log)
+        assert rc == 1 and control["status"] == "FAIL"
+
+    _, _, log = fx["parse_log"](
+        "trial", mode="change", run_id="trial", in_dir=fx["B_pre"], out_dir=fx["B"],
+        extra_lines="awaiting user input" if case == "dialog" else "",
+    )
+    if case == "legacy":
+        report = json.loads(log.read_text())
+        del report["generation_dbs"]
+        _r15_json(log, report)
+    if case in ("startup", "trace", "midrun"):
+        raw = tmp_path / "trial.log"
+        text = raw.read_text()
+        switch = "Change Database Version : DB.6.0.180\n"
+        if case == "startup":
+            text = switch + text
+        elif case == "trace":
+            text = text.replace("DB.6.0.150", "DB.6.0.180")
+        else:
+            text = text.replace("Generated code: <proj>/Core/Src/dma.c", switch + "Generated code: <proj>/Core/Src/dma.c")
+        raw.write_text(text)
+        prov = json.loads(log.read_text())["provenance"]
+        _, parsed, _ = _run_audit(
+            "parse-cubemx-log", raw, "--exit-code", "0", "--mode", "change", "--run-id", "trial",
+            "--project-dir", fx["B"], "--input-ioc-sha256", prov["input_ioc_sha256"],
+            "--input-snapshot-sha256", prov["input_snapshot_sha256"],
+            "--output-snapshot-sha256", prov["output_snapshot_sha256"],
+        )
+        _r15_json(log, parsed)
+    rc, report = _r15_change(fx, log)
+    if case in ("trace", "midrun"):
+        assert rc == 2 and "generation_db_conflict" in report["blocked_reasons"]
+    elif case == "dialog":
+        assert rc == 2 and "generation_log_blocked" in report["blocked_reasons"]
+    elif case == "legacy":
+        assert rc == 2 and "missing_generation_db_evidence" in report["blocked_reasons"]
+    elif case == "startup":
+        assert rc == 0 and report["status"] == "PASS"
+    else:
+        assert rc == 1 and report["status"] == "FAIL"
+        reason = "unauthorized_file_deleted:" if case == "header" else "version_drift:"
+        assert any(r.startswith(reason) for r in report["failure_reasons"])

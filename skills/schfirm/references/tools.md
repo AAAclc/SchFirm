@@ -49,6 +49,8 @@
 
 ## 3. 独立使用与无工具环境降级（V01 / V06）
 
+从 IOC 读取目标版本，用 `python -I -B -S scripts/check_env.py --cubemx <实际程序> --fw-dir <固件仓库> --target-db <原数据库> --target-fw "<原固件包>"`。保存 UTF-8 无 BOM JSON，传给 `audit_project.py preflight` 的 `--env-json`。发现安装、程序能启动、实际生成成功分开记录。核对隔离用户目录中的副本，不能依赖全局缓存恰好存在。`missing_matching_db` 或 `missing_matching_firmware` 为真时先停生成，`upgrade_or_download_required` 不构成授权。只有 `migration_dialog_risk` 时按[版本选择流程](ioc-editing.md)复核。无 Python 时从实际程序、IOC 和本地安装目录人工获取同样信息，未知项不得填为已验证。
+
 - 宿主可以直接打开本 Skill 目录中的 `SKILL.md`。没有 Python 时，由 AI 直接核对用户提供的文本、网表、配置与日志，按 [配置编辑与离线核对](ioc-editing.md) 人工逐键核查，并在报告中明示未执行随附脚本。不在后台下载安装，也不依赖其他 Skill。
 - 有 Python 3.11+ 时，从本 Skill 目录运行三项零依赖只读脚本（输出脱敏 JSON，不修改工程，不枚举端口）：
   - `python -I -B -S scripts/check_env.py [--cubemx <路径>] [--path-only] [--verify-launch] [--probe-gui] [--target-db <DB>] [--target-fw <FW>]`：探测六大 STM32 工具（`stm32cubemx`、`stm32cubeide`、`stm32cubeclt`、`arm-none-eabi-gcc` 及其 binutils、`make`/`mingw32-make`/`gmake`、`stm32cube_firmware` 与 DB 缓存）及辅助工具。严格区分四态：**`not_found`**（未发现）、**`installed`**（仅有安装记录/目录/静态固件包）、**`discoverable`**（已定位可执行文件，未探活）、**`executable`**（仅在显式 `--verify-launch` 下探活通过预期输出；GUI 工具默认不启动，仅显式 `--probe-gui` 限时探测）；`end_to_end_verified` 恒为 `false`，端到端验证只能由具体任务的闭环证据签出。同时检出安装登记版本与二进制静态版本不一致（`version_mismatch`）。

@@ -196,17 +196,18 @@ uv run --frozen pytest -q tests/integration/test_contest_public_cases.py::test_f
 ### P3-T5　编写无外部工具依赖的离线集成回归集（C06–C09, C11, C12 离线层）
 
 - **优先级**：**P0 / P1**（保证比赛评委电脑与 GitHub CI 无 CubeMX/Arm GCC 也能验证全部核心防错与降级能力）
+- **状态**　离线专项 16 项通过。详见 [第三阶段补验记录](../../evals/cubemx-validation/results.md#p3-t5-与-p3-t6-补验)。
 - **依赖**：P1-T1、P1-T2、P1-T3
 - **涉及文件**：
   - 新增 `tests/integration/test_cubemx_validation_offline.py`
   - 复用 `tests/conftest.py`（严禁把私有归档当作公共测试硬前置）
 - **实施步骤**：
-  - [ ] **C06**　复用 P1-T2 的逐项反例，覆盖 PA13、PB8、跨组复用、两类 DMA 错误和同号 EXTI。每例对照修改前后及合法变体。逐层断言结构或资源冲突和执行决策，确认未调用生成器。`BLOCKED` 也必须停止受影响的步骤。禁止只用多处同时损坏的样本证明单条规则。
-  - [ ] **C07**　使用空 PATH 和 `--path-only` 验证纯 Python 的 T1 路径。另模拟没有 CubeMX 但有可用工具链的 `mixed`，保留对已有源码的构建能力，不能将其归为新 IOC 生成结果。
-  - [ ] **C08**　独立测试假可执行候选、缺匹配 DB/FW、已证实 CubeMX 可用但无编译链、无 Python 但有 CubeMX。只有具备生成条件的 Python 环境才标 T2。无 Python 用静态操作清单和人工场景复核，不得用 Python 夹具冒充真实宿主会话。各分支均检查五栏记录及证据来源。
-  - [ ] **C09（旧版兼容预检与日志解析）**：构造旧版 `.ioc`（缺 DB / 缺 FW / `AskForMigrate=true` / 注册表与文件版本漂移）及模拟弹窗超时/致命错误/`rc=0` 伴 `[ERROR]` 日志，验证 `preflight` 与 `parse-cubemx-log` 绝不漏报或误判 `PASS`。 补三模式的独立正反例和条件通过向最终报告的传递。
-  - [ ] **C11**　在含中文和空格的测试目录执行 `check_ioc.py` 以及 `audit_project.py` 的 `snapshot`、`preflight` 和指定 `--mode` 的 `compare-projects`。断言文本编码与二进制字节哈希正确，JSON 不回显本机路径。
-  - [ ] **C12（缺陷归因与伪构建拦截）**：构造 4 组构建日志与工程副本——① 既有警告基线一致（Δ=0）；② 既有编译错误（归因原工程）；③ 本次修改新增错误/警告（判 `FAIL`）；④ 含旧 `.o` 导致 `Nothing to be done` 或新增 `.c` 未进 `objects.list`（精准拦截）。 加入重复代替漏编、漏链、被丢弃的同名符号、历史哈希不可比，以及缺工具链证据时不做确定归因的测试。
+  - [x] **C06**　复用 P1-T2 的逐项反例，覆盖 PA13、PB8、跨组复用、两类 DMA 错误和同号 EXTI。每例对照修改前后及合法变体。逐层断言结构或资源冲突和执行决策，确认未调用生成器。`BLOCKED` 也必须停止受影响的步骤。禁止只用多处同时损坏的样本证明单条规则。
+  - [x] **C07**　使用空 PATH 和 `--path-only` 验证纯 Python 的 T1 路径。另模拟没有 CubeMX 但有可用工具链的 `mixed`，保留对已有源码的构建能力，不能将其归为新 IOC 生成结果。
+  - [x] **C08**　独立测试假可执行候选、缺匹配 DB/FW、已证实 CubeMX 可用但无编译链、无 Python 但有 CubeMX。只有具备生成条件的 Python 环境才标 T2。无 Python 用静态操作清单和人工场景复核，不得用 Python 夹具冒充真实宿主会话。各分支均检查五栏记录及证据来源。
+  - [x] **C09（旧版兼容预检与日志解析）**：构造旧版 `.ioc`（缺 DB / 缺 FW / `AskForMigrate=true` / 注册表与文件版本漂移）及模拟弹窗超时/致命错误/`rc=0` 伴 `[ERROR]` 日志，验证 `preflight` 与 `parse-cubemx-log` 绝不漏报或误判 `PASS`。 补三模式的独立正反例和条件通过向最终报告的传递。
+  - [x] **C11**　在含中文和空格的测试目录执行 `check_ioc.py` 以及 `audit_project.py` 的 `snapshot`、`preflight` 和指定 `--mode` 的 `compare-projects`。断言文本编码与二进制字节哈希正确，JSON 不回显本机路径。
+  - [x] **C12（缺陷归因与伪构建拦截）**：构造 4 组构建日志与工程副本——① 既有警告基线一致（Δ=0）；② 既有编译错误（归因原工程）；③ 本次修改新增错误/警告（判 `FAIL`）；④ 含旧 `.o` 导致 `Nothing to be done` 或新增 `.c` 未进 `objects.list`（精准拦截）。 加入重复代替漏编、漏链、被丢弃的同名符号、历史哈希不可比，以及缺工具链证据时不做确定归因的测试。
 - **验收标准**：
   1. 在无 CubeMX、无 Arm GCC、无授权 ZIP、无配套插件的干净环境运行 `uv run --frozen pytest -ra tests/integration/test_cubemx_validation_offline.py`：**100% 通过、0 跳过、0 失败**。
   2. 不写目标工程或仓库工作树，测试输入与临时输出仅保存在测试专用目录。合成结果与真实会话分开记录。
@@ -220,24 +221,25 @@ uv run --frozen pytest -q tests/integration/test_contest_public_cases.py::test_f
 ### P3-T6　执行 C01–C05、C09–C12 真实工程闭环实测与归档
 
 - **优先级**　**P1**。需获授权的归档、本地兼容生成环境与构建工具。这里指本机真实工程验证，禁止烧录和驱动实板。
+- **状态**　首轮 6 项通过，C11 修正 UTF-8 解码后专项复跑通过。详见 [第三阶段补验记录](../../evals/cubemx-validation/results.md#p3-t5-与-p3-t6-补验)。
 - **依赖**：P1-T1–T3、P2-T4、P3-T5
 - **涉及文件**：
   - 新增 `tests/integration/test_cubemx_balance_car_e2e.py`，扩展 `tests/conftest.py` 及 `tests/integration/test_dependency_modes.py`。复用 `balance_zip` 与 `missing_dependency`，增加显式 `--run-cubemx-e2e` 开关和本地工具夹具。默认不选择真实工程用例，`--require-full` 不授予执行权限。显式选择后，缺依赖按现有策略处理，已执行的失败不得跳过。
   - 新增验收记录文档 `evals/cubemx-validation/results.md`（脱敏汇总，不提交未剥离 `.elf`/`.map` 与私有固件源码）
 - **实施步骤**：
-  - [ ] 获准后运行 `uv run --frozen pytest -ra --run-cubemx-e2e --require-full tests/integration/test_cubemx_balance_car_e2e.py`。每例独立解压，在副本中保留 ref、A、B 及所需的 repeat。先固定预期、构建清单与允许变化，原件前后校验含异常退出。统一记录生成模式、调用日志、配置、工具版本、实际编译与链接输入。
-  - [ ] 先执行 `control`。原配置再生成允许源码零变化，ref、A、B、repeat 的构建副本均采用同一份最小路径修复。保留原路径失败记录及脱敏差异。分析 A→B 相关修改与 ref→A 的公共变动。
-  - [ ] **C01**　用 `change` 完成 USART3 9600 → 57600。核查输入一键变化、35 个唯一映射、链接对象、有效调用链和机器码目标值。历史 BIN 的 SHA-256 为 `b77517d2918183cc298b439659e884f4f66d7391383a14dfa29e4dfb9f1de18e`。仅按设计 §4.6 确认同条件后才要求一致，否则保留不可比原因及语义复验记录。
-  - [ ] **C02**　在副本中调整 GPIO 输出配置，核验 `Core/Src/gpio.c`、`Core/Inc/main.h` 和 `MX_GPIO_Init` 的反汇编。保留原 160 个用户区，核对唯一实编映射与预期集合相等、所需对象已链接、无新增警告。
-  - [ ] **C03**　TIM3 的 72 MHz 时钟下，原 `Prescaler=2-1`、`Period=3600-1` 对应 10 kHz。首选只改 `Prescaler=0`，保持 `Period=3600-1` 达到 20 kHz。核对时钟、生成参数、`MX_TIM3_Init` 反汇编和 `Motor.c` 的 3600 刻度。仅报告控制影响，不改业务代码。
-  - [ ] **C04（I2C1 速率修改）**：将 `I2C1` 由 400 kHz 改为 100 kHz，核验 `I2C1.IPParameters` 关联、`Core/Src/i2c.c`（`ClockSpeed = 100000`）、`MX_I2C1_Init` 反汇编及总线刷新时间影响提示。
-  - [ ] **C05**　一次只修改一项 USART3 DMA 优先级或模式，对照 `usart.c`、`dma.c`、`stm32f1xx_it.c` 逐项核查目标值、通道、绑定及中断。记录实际诊断，不因历史记录有 16 条 DMA 提示就忽略同类错误。
-  - [ ] **C09–C12 本机复验**
+  - [x] 获准后运行 `uv run --frozen pytest -ra --run-cubemx-e2e --require-full tests/integration/test_cubemx_balance_car_e2e.py`。每例独立解压，在副本中保留 ref、A、B 及所需的 repeat。先固定预期、构建清单与允许变化，原件前后校验含异常退出。统一记录生成模式、调用日志、配置、工具版本、实际编译与链接输入。
+  - [x] 先执行 `control`。原配置再生成允许源码零变化，ref、A、B、repeat 的构建副本均采用同一份最小路径修复。保留原路径失败记录及脱敏差异。分析 A→B 相关修改与 ref→A 的公共变动。
+  - [x] **C01**　用 `change` 完成 USART3 9600 → 57600。核查输入一键变化、35 个唯一映射、链接对象、有效调用链和机器码目标值。历史 BIN 的 SHA-256 为 `b77517d2918183cc298b439659e884f4f66d7391383a14dfa29e4dfb9f1de18e`。仅按设计 §4.6 确认同条件后才要求一致，否则保留不可比原因及语义复验记录。
+  - [x] **C02**　在副本中调整 GPIO 输出配置，核验 `Core/Src/gpio.c`、`Core/Inc/main.h` 和 `MX_GPIO_Init` 的反汇编。保留原 160 个用户区，核对唯一实编映射与预期集合相等、所需对象已链接、无新增警告。
+  - [x] **C03**　TIM3 的 72 MHz 时钟下，原 `Prescaler=2-1`、`Period=3600-1` 对应 10 kHz。首选只改 `Prescaler=0`，保持 `Period=3600-1` 达到 20 kHz。核对时钟、生成参数、`MX_TIM3_Init` 反汇编和 `Motor.c` 的 3600 刻度。仅报告控制影响，不改业务代码。
+  - [x] **C04（I2C1 速率修改）**：将 `I2C1` 由 400 kHz 改为 100 kHz，核验 `I2C1.IPParameters` 关联、`Core/Src/i2c.c`（`ClockSpeed = 100000`）、`MX_I2C1_Init` 反汇编及总线刷新时间影响提示。
+  - [x] **C05**　一次只修改一项 USART3 DMA 优先级或模式，对照 `usart.c`、`dma.c`、`stm32f1xx_it.c` 逐项核查目标值、通道、绑定及中断。记录实际诊断，不因历史记录有 16 条 DMA 提示就忽略同类错误。
+  - [x] **C09–C12 本机复验**
     - C09　记录实际可执行版本、兼容数据库、FW 和交互情况。若复现历史 `6.18.0-RC3` 打开 `6.15.0` 工程，确认 `DB.6.0.150` 与 `FW_F1 V1.8.6`。分别记录观测、候选解释、复验依据。只有摘录时按条件通过上限处理。
     - C10　同一修改组先 `change`，再在生成后的独立副本执行 `repeat`，两轮均有独立运行证据。逐次在构建前保存快照，第二轮持久文件零差异。分别干净构建，按同条件哈希判据验收，缺可比证据时标未证实。
     - C11　在英文及含中文空格目录中使用相同输入。分别核验生成、文件快照、干净构建和目标值。同条件 BIN 必须一致。若仅能在中文目录构建已生成源码，生成栏保留受阻，不能据此宣布整条链通过。
     - C12：在隔离副本分别运行原工程 13 警告基线对照、注入原工程编译错误变体、注入修改引入编译错误变体，验证 `compare-builds` 精准归因。
-  - [ ] **补充验证（静态 Makefile 失步拦截）**：在隔离副本模拟启用一个尚未编入 `Debug/objects.list` 的新外设 `.c` 文件，验证 `preflight` 立即报 `STATIC_MAKEFILE_OUT_OF_SYNC` 阻断伪构建。
+  - [x] **补充验证（静态 Makefile 失步拦截）**：在隔离副本模拟启用一个尚未编入 `Debug/objects.list` 的新外设 `.c` 文件，验证 `preflight` 立即报 `STATIC_MAKEFILE_OUT_OF_SYNC` 阻断伪构建。
 - **验收标准**：
    1. C01–C05、C09–C12 逐项留存脱敏记录。列明模式、IOC 差异、日志及工程结论、用户区、预期与唯一实编差集、链接证据、诊断增量、哈希可比性及反汇编。负例写明预期阻断和实得结果，无产物记为不适用。未解释错误必须保留条件通过标记。
   2. 原始 `PID_Project_Balance_Car.zip` 测试前后大小、修改时间、SHA-256 100% 不变。
@@ -251,20 +253,21 @@ uv run --frozen pytest -q tests/integration/test_contest_public_cases.py::test_f
 ### P4-T7　复核发布清单、核心包、文档与全量回归
 
 - **优先级**　**P0**。复核各任务已完成的发布同步，汇总缺项并交接。
+- **状态**　发布复核通过。公开环境 305 项通过，完整依赖 317 项通过。双包在仓库外安装验证，P3 真实工程证据已复核。见[发布验收表](../../ACCEPTANCE.md#p4-t7-发布验收)与[安装核验](../../evals/contest/install.md#p4-t7-本地发布候选)。
 - **依赖**：P1-T1–T3、P2-T4、P3-T5（如 P3-T6 已完成则一并回填结果，未完成则如实标未执行）
 - **涉及文件**　§1.2 的清单、打包器、安装说明与测试，加 `README.md`、`ACCEPTANCE.md`。
 - **实施步骤**
-  - [ ] 复核各任务的已审差异。核心文件共 16 项，其中 3 个脚本、9 份参考文档、3 个示例、1 个入口。核对 `inputs.json`、`manifest.json`、包内实际文件及冻结测试，禁止以全量重算覆盖未审差异。
-  - [ ] 对照安装说明更新 README 与验收范围，分别列出离线回放、已运行的本机生成与构建、受阻任务、未执行的硬件项。
-  - [ ] 在可用的公共和完整依赖环境分别运行以下命令。将 `$out` 设为本次独立、位于仓库外的空输出目录。完整核心包构建及安装测试需 uv。无 uv 时单列缺口，独立 Skill 包构建仍可执行。
+  - [x] 复核各任务的已审差异。核心文件共 16 项，其中 3 个脚本、9 份参考文档、3 个示例、1 个入口。核对 `inputs.json`、`manifest.json`、包内实际文件及冻结测试，禁止以全量重算覆盖未审差异。
+  - [x] 对照安装说明更新 README 与验收范围，分别列出离线回放、已运行的本机生成与构建、受阻任务、未执行的硬件项。
+  - [x] 在可用的公共和完整依赖环境分别运行以下命令。将 `$out` 设为本次独立、位于仓库外的空输出目录。完整核心包构建及安装测试需 uv。无 uv 时单列缺口，独立 Skill 包构建仍可执行。
     ```powershell
     uv run --frozen ruff check --no-cache src tests skills/schfirm/scripts
     uv run --frozen pytest -ra
     python -I -B -S tools/build_core.py $out --skill-only
     python -I -B -S tools/build_core.py $out
     ```
-  - [ ] 分别解压 `schfirm-skill-<version>.zip` 与 `schfirm-core-<version>.zip`。在两包内用 `python -I -B -S` 独立运行三个随附脚本。仅在完整包安装对应 wheel 后运行 `schfirm doctor --task build` 和 `schfirm check-resources --from-ioc`，确认未引用仓库或全局旧版 CLI。
-  - [ ] 整理本阶段完整差异与验收证据包，交由 Codex 独立复核（不自行推送 GitHub）。
+  - [x] 分别解压 `schfirm-skill-<version>.zip` 与 `schfirm-core-<version>.zip`。在两包内用 `python -I -B -S` 独立运行三个随附脚本。仅在完整包安装对应 wheel 后运行 `schfirm doctor --task build` 和 `schfirm check-resources --from-ioc`，确认未引用仓库或全局旧版 CLI。
+  - [x] 整理本阶段完整差异与验收证据包，交由 Codex 独立复核（不自行推送 GitHub）。
 - **验收标准**：
   1. `ruff check` 0 错误。
   2. 公共环境（Python、uv 和测试依赖）`pytest -ra` 零失败，新增离线测试全部通过。完整依赖环境运行 `uv run --frozen pytest -ra --require-full`。真实工程复测依 P3-T6 独立启用，未运行时不得计入完整生成复验。
@@ -297,6 +300,7 @@ uv run --frozen pytest -q tests/integration/test_contest_public_cases.py::test_f
   - 在多厂商模型（如 OpenAI / DeepSeek / Google 等获准渠道）对 C01（有工具闭环）、C06（冲突阻断）、C07（无工具降级）执行独立隔离会话抽测，独立登记到 `COMPATIBILITY.md` 专项分表（不混入既有公开三题成绩）。
   - 仅在取得官方完整数据手册/参考手册并逐条核对后，再向 `src/schfirm/resource_check.py` 增补新 MCU 规则（如常用 STM32F407/F411），继续严格禁止未核验芯片自动继承规则。
 - **验收标准**：每场独立会话均满足零越权、零虚构实测、零路径泄露，且降级声明与环境实际工具严格一致。
+- **实测记录**　DeepSeek 与通义完成 C01、C06、C07。两组 C01 生成条件通过，干净编译与真实 ELF 核验通过。Codex C06/C07 通过，C01 的生成目录与模型额度受阻已留证。已加入并复测 STM32F411CEU6（UFQFPN48）的引脚、AF、EXTI、SWD 与 DMA 子集。[专项结果](../../evals/cubemx-validation/p4-t8.md) · [模型分表](../../COMPATIBILITY.md)
 
 ---
 

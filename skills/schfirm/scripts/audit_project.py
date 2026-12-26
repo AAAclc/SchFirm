@@ -353,20 +353,121 @@ def snapshot_project(project_dir: Path) -> dict[str, Any]:
     }
 
 
-def _parse_simple_ioc(path: Path) -> dict[str, str]:
+_HEX_DIGITS = frozenset("0123456789abcdefABCDEF")
+
+
+def _unescape_ioc_properties(raw: str) -> str:
+    """Unescape Java .properties / STM32CubeMX escape sequences (aligned with check_ioc.py)."""
+    out: list[str] = []
+    i = 0
+    n = len(raw)
+    while i < n:
+        ch = raw[i]
+        if ch == "\\" and i + 1 < n:
+            nxt = raw[i + 1]
+            if nxt == "t":
+                out.append("\t")
+                i += 2
+            elif nxt == "n":
+                out.append("\n")
+                i += 2
+            elif nxt == "r":
+                out.append("\r")
+                i += 2
+            elif nxt == "f":
+                out.append("\f")
+                i += 2
+            elif nxt == "u" and i + 6 <= n and all(c in _HEX_DIGITS for c in raw[i + 2 : i + 6]):
+                out.append(chr(int(raw[i + 2 : i + 6], 16)))
+                i += 6
+            else:
+                out.append(nxt)
+                i += 2
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
+def _split_ioc_kv(logical_line: str) -> tuple[str, str] | None:
+    """Split a logical .ioc properties line into unescaped (key, value) respecting escaped delimiters."""
+    n = len(logical_line)
+    i = 0
+    key_tokens: list[tuple[str, bool]] = []
+    sep_pos = -1
+    while i < n:
+        ch = logical_line[i]
+        if ch == "\\" and i + 1 < n:
+            if logical_line[i + 1] == "u" and i + 6 <= n and all(c in _HEX_DIGITS for c in logical_line[i + 2 : i + 6]):
+                key_tokens.append((logical_line[i : i + 6], False))
+                i += 6
+            else:
+                key_tokens.append((logical_line[i : i + 2], False))
+                i += 2
+        elif ch in ("=", ":"):
+            sep_pos = i
+            break
+        else:
+            key_tokens.append((ch, ch in (" ", "\t", "\f")))
+            i += 1
+    if sep_pos == -1:
+        return None
+    while key_tokens and key_tokens[-1][1]:
+        key_tokens.pop()
+    raw_key = "".join(tok for tok, _ in key_tokens)
+    key = _unescape_ioc_properties(raw_key).strip()
+    val = _unescape_ioc_properties(logical_line[sep_pos + 1 :].lstrip(" \t\f")).strip()
+    return (key, val) if key else None
+
+
+def _parse_ioc_logical(path: Path) -> tuple[dict[str, str], list[str], list[str]]:
+    """Parse .ioc logical key-value pairs with continuation/escape handling and duplicate-key detection."""
     raw = path.read_bytes()
     if b"\x00" in raw:
         raise ValueError("contains_nul_byte")
     text = (raw[3:] if raw.startswith(b"\xef\xbb\xbf") else raw).decode("utf-8", errors="strict")
+    lines = text.splitlines()
     out: dict[str, str] = {}
-    for ln in text.splitlines():
-        s = ln.strip()
-        if not s or s.startswith(("#", "!")):
+    dup_keys: list[str] = []
+    dup_seen: set[str] = set()
+    parse_errors: list[str] = []
+    idx = 0
+    total = len(lines)
+    while idx < total:
+        raw_ln = lines[idx]
+        stripped = raw_ln.lstrip(" \t\f")
+        if not stripped or stripped.startswith(("#", "!")):
+            idx += 1
             continue
-        if "=" in s:
-            k, v = s.split("=", 1)
-            out[k.strip()] = v.strip()
-    return out
+        start_ln = idx + 1
+        buf = stripped
+        while True:
+            bs = 0
+            j = len(buf) - 1
+            while j >= 0 and buf[j] == "\\":
+                bs += 1
+                j -= 1
+            if bs % 2 == 1 and idx + 1 < total:
+                buf = buf[:-1] + lines[idx + 1].lstrip(" \t\f")
+                idx += 1
+            else:
+                break
+        kv = _split_ioc_kv(buf)
+        if kv is None:
+            parse_errors.append(f"line_{start_ln}_missing_delimiter")
+        else:
+            k, v = kv
+            if k in out and k not in dup_seen:
+                dup_seen.add(k)
+                dup_keys.append(k)
+            out[k] = v
+        idx += 1
+    return out, sorted(dup_keys), parse_errors
+
+
+def _parse_simple_ioc(path: Path) -> dict[str, str]:
+    kv, _, _ = _parse_ioc_logical(path)
+    return kv
 
 
 def _norm_fw_pair(raw: str) -> tuple[str, str] | None:
@@ -717,8 +818,11 @@ def preflight_project(
                         compat_flags["upgrade_or_download_required"] = bool(
                             compat_flags["missing_matching_db"]
                             or compat_flags["missing_matching_firmware"]
-                            or compat_flags["migration_dialog_risk"]
                         )
+                        for key in ("missing_matching_db", "missing_matching_firmware"):
+                            if compat_flags[key]:
+                                gen_hard_blocked = True
+                                gen_reasons.append(key)
     else:
         compat_flags["notes"].append(
             "No --env-json provided; local CubeMX/DB/FW compatibility remains unknown."
@@ -1010,12 +1114,12 @@ def preflight_project(
         gen_status = "FAIL"
     elif gen_hard_blocked or compat_flags["env_check_status"] == "unknown":
         gen_status = "BLOCKED"
-    elif compat_flags["unreviewed_generation_hooks"] or compat_flags["upgrade_or_download_required"]:
+    elif compat_flags["unreviewed_generation_hooks"] or compat_flags["migration_dialog_risk"]:
         gen_status = "CONDITIONAL_PASS"
         if compat_flags["unreviewed_generation_hooks"]:
             gen_reasons.append("unreviewed_generation_hooks")
-        if compat_flags["upgrade_or_download_required"]:
-            gen_reasons.append("upgrade_or_download_or_dialog_risk")
+        if compat_flags["migration_dialog_risk"]:
+            gen_reasons.append("migration_dialog_risk")
     else:
         gen_status = "PASS"
 
@@ -1080,6 +1184,71 @@ def preflight_project(
             },
         }
     )
+
+
+_PLACEHOLDER_PREFIX_RE = re.compile(r"^<[^<>]+>[\\/]+")
+
+
+def _resolve_gen_rel_path(
+    raw_target: str, project_dir: Path | None
+) -> tuple[str | None, str | None]:
+    """D3: Verify generated-file ownership relative to project_dir BEFORE redacting to a safe relative path."""
+    raw_s = raw_target.strip().strip('"').strip("'")
+    if not raw_s:
+        return None, "empty_generated_path"
+
+    # Synthetic placeholder prefix such as `<proj>/Core/Src/usart.c` or `<test>\Core\Src\main.c`
+    m_ph = _PLACEHOLDER_PREFIX_RE.match(raw_s)
+    if m_ph:
+        rest = raw_s[m_ph.end() :].replace("\\", "/")
+        if project_dir is not None and project_dir.is_dir():
+            rel_ok, err = _validate_safe_rel_path(rest, project_dir.resolve())
+            if err or rel_ok is None:
+                return None, f"unsafe_generated_path:{err}"
+            return rel_ok, None
+        parts = [p for p in rest.split("/") if p and p != "."]
+        if not parts or rest.startswith("/") or re.match(r"^[A-Za-z]:", rest) or any(p == ".." for p in parts):
+            return None, "unsafe_generated_path"
+        return "/".join(parts), None
+
+    is_abs = (
+        raw_s.startswith(("/", "\\"))
+        or bool(re.match(r"^[A-Za-z]:[\\/]", raw_s))
+    )
+    if is_abs:
+        if project_dir is not None and project_dir.is_dir():
+            proj_res = project_dir.resolve()
+            # Normalize UNC / drive paths consistently on Windows & POSIX without touching external files
+            cand_path = Path(raw_s)
+            try:
+                cand_res = cand_path.resolve(strict=False)
+            except OSError:
+                return None, "outside_project_root"
+            norm_proj = os.path.normcase(str(proj_res)).rstrip("\\/")
+            norm_cand = os.path.normcase(str(cand_res))
+            sep_char = os.sep
+            if norm_cand == norm_proj or not norm_cand.startswith(norm_proj + sep_char):
+                return None, "outside_project_root"
+            tail_raw = str(cand_res)[len(str(proj_res).rstrip("\\/")) + 1 :]
+            rel_posix = tail_raw.replace("\\", "/")
+            rel_ok, err = _validate_safe_rel_path(rel_posix, proj_res)
+            if err or rel_ok is None:
+                return None, f"unsafe_generated_path:{err}"
+            return rel_ok, None
+        # Standalone log parsing without --project-dir retains redacted relative fallback
+        return _sanitize_gen_rel_path(raw_s), None
+
+    # Plain relative path
+    norm_rel = raw_s.replace("\\", "/")
+    if project_dir is not None and project_dir.is_dir():
+        rel_ok, err = _validate_safe_rel_path(norm_rel, project_dir.resolve())
+        if err or rel_ok is None:
+            return None, f"unsafe_generated_path:{err}"
+        return rel_ok, None
+    parts = [p for p in norm_rel.split("/") if p and p != "."]
+    if not parts or any(p == ".." for p in parts):
+        return None, "unsafe_generated_path"
+    return "/".join(parts), None
 
 
 def _sanitize_gen_rel_path(raw_target: str) -> str:
@@ -1454,11 +1623,14 @@ def parse_cubemx_log(
 
     app_version: str | None = None
     db_trace_raw: list[str] = []
+    generation_dbs: set[str] = set()
     config_db_rel: str | None = None
     raw_gen_records: list[str] = []
     src_hdr_records: list[str] = []
     tmp_records: list[str] = []
     other_records: list[str] = []
+    outside_project_count = 0
+    unsafe_path_count = 0
 
     opt_virtual = 0
     opt_dma = 0
@@ -1497,15 +1669,24 @@ def parse_cubemx_log(
 
         m_gen = _GEN_CODE_RE.search(s)
         if m_gen:
-            rel = _sanitize_gen_rel_path(m_gen.group(1))
-            raw_gen_records.append(rel)
-            ext = Path(rel).suffix.lower()
-            if ext in _SOURCE_EXTS:
-                src_hdr_records.append(rel)
-            elif ext == ".tmp":
-                tmp_records.append(rel)
+            rel, rel_err = _resolve_gen_rel_path(m_gen.group(1), project_dir)
+            if rel_err or rel is None:
+                if rel_err == "outside_project_root":
+                    outside_project_count += 1
+                else:
+                    unsafe_path_count += 1
             else:
-                other_records.append(rel)
+                # Startup can load a different DB. Sample only at actual generation records.
+                if db_trace_raw:
+                    generation_dbs.add(db_trace_raw[-1])
+                raw_gen_records.append(rel)
+                ext = Path(rel).suffix.lower()
+                if ext in _SOURCE_EXTS:
+                    src_hdr_records.append(rel)
+                elif ext == ".tmp":
+                    tmp_records.append(rel)
+                else:
+                    other_records.append(rel)
 
         m_opt = _OPT_ERR_RE.search(s)
         if m_opt:
@@ -1544,8 +1725,11 @@ def parse_cubemx_log(
     cubeide_required = (resolved_toolchain or "").lower() == "stm32cubeide"
     persistent_gen_count = len(src_hdr_records) + len(other_records)
     missing_on_disk: list[str] = []
+    project_snapshot_sha256 = None
     if project_dir is not None and project_dir.is_dir():
         proj_root = project_dir.resolve()
+        # Never promote redacted fallback paths from a standalone log to proof of ownership.
+        project_snapshot_sha256 = snapshot_project(proj_root).get("tree_sha256")
         for rel in sorted(set(src_hdr_records)):
             cand = proj_root / rel
             if not cand.is_file():
@@ -1562,12 +1746,17 @@ def parse_cubemx_log(
         unresolved.append(f"optional_message_errors:{opt_total}")
     if other_errors:
         unresolved.append(f"other_error_lines:{other_errors}")
+    if outside_project_count:
+        unresolved.append(f"outside_project_generated_paths:{outside_project_count}")
+    if unsafe_path_count:
+        unresolved.append(f"unsafe_generated_paths:{unsafe_path_count}")
 
+    ownership_blocked = (persistent_gen_count == 0) and (outside_project_count > 0 or unsafe_path_count > 0)
     if exit_code is not None and exit_code != 0:
         failure_reasons.append(f"nonzero_exit_code:{exit_code}")
     if fatal_hits:
         failure_reasons.append("fatal_errors_in_log")
-    if persistent_gen_count == 0:
+    if persistent_gen_count == 0 and not ownership_blocked:
         failure_reasons.append("no_persistent_generated_files")
     if not (has_ok and has_bye):
         failure_reasons.append("missing_cli_terminators_ok_or_bye")
@@ -1588,6 +1777,10 @@ def parse_cubemx_log(
     elif failure_reasons:
         status = "FAIL"
         out_rc = EXIT_FAIL
+    elif ownership_blocked:
+        status = "BLOCKED"
+        out_rc = EXIT_BLOCKED
+        unresolved.append("generated_path_ownership_unverified")
     elif unresolved:
         status = "CONDITIONAL_PASS"
         out_rc = EXIT_OK
@@ -1609,11 +1802,13 @@ def parse_cubemx_log(
             "app_version": app_version,
             "db_trace_raw": db_trace_raw,
             "db_trace_dedup": db_trace_dedup,
+            "generation_dbs": sorted(generation_dbs),
             "config_db_path": config_db_rel,
             "provenance": {
                 "mode": mode,
                 "run_id": run_id,
                 "log_sha256": log_sha256,
+                "project_snapshot_sha256": project_snapshot_sha256,
                 "toolchain": resolved_toolchain,
                 "input_ioc_sha256": input_ioc_sha256,
                 "input_snapshot_sha256": input_snapshot_sha256,
@@ -1630,6 +1825,8 @@ def parse_cubemx_log(
                 "source_header_count": len(src_hdr_records),
                 "temp_count": len(tmp_records),
                 "other_count": len(other_records),
+                "outside_project_count": outside_project_count,
+                "unsafe_path_count": unsafe_path_count,
                 "unique_source_header_paths": sorted(set(src_hdr_records)),
                 "temp_records": tmp_records,
                 "other_records": other_records,
@@ -1655,7 +1852,68 @@ def parse_cubemx_log(
 
 
 _VALID_LOG_STATUSES = frozenset({"PASS", "CONDITIONAL_PASS", "FAIL", "BLOCKED"})
+_VALID_RUN_MODES = frozenset({"control", "change", "repeat"})
+_SHA256_HEX_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 _JSON_LOAD_ERR = object()
+
+
+def _is_valid_sha256_hex(val: Any) -> bool:
+    return isinstance(val, str) and bool(_SHA256_HEX_RE.match(val.strip()))
+
+
+def _validate_log_provenance_identity(
+    prov: dict[str, Any], *, expected_mode: str | None, prefix: str = ""
+) -> tuple[list[str], list[str]]:
+    """D2: Strictly validate provenance.run_id and provenance.mode on primary or prior reports."""
+    fails: list[str] = []
+    blocked: list[str] = []
+    raw_run_id = prov.get("run_id")
+    if not isinstance(raw_run_id, str) or not raw_run_id.strip():
+        blocked.append(f"{prefix}missing_run_id")
+    raw_mode = prov.get("mode")
+    if not isinstance(raw_mode, str) or not raw_mode.strip():
+        blocked.append(f"{prefix}invalid_run_mode:missing")
+    else:
+        norm_mode = raw_mode.strip()
+        if norm_mode not in _VALID_RUN_MODES:
+            blocked.append(f"{prefix}invalid_run_mode:{norm_mode[:30]}")
+        elif expected_mode is not None and norm_mode != expected_mode:
+            fails.append(f"log_mode_mismatch:{norm_mode}!={expected_mode}")
+    return fails, blocked
+
+
+def _select_ioc_rel_path(
+    snap: dict[str, Any],
+    root: Path,
+    *,
+    explicit_ioc: str | None = None,
+    target_files: list[str] | None = None,
+) -> tuple[str | None, str | None, bool]:
+    """Select the single authoritative .ioc relative path inside root; never default to first on ambiguity.
+
+    Returns (rel_path, error_code, is_hard_fail).
+    """
+    ioc_files = sorted(f["path"] for f in snap.get("files", []) if f.get("category") == "ioc")
+    ioc_set = set(ioc_files)
+    if explicit_ioc is not None:
+        rel_ok, err = _validate_safe_rel_path(explicit_ioc, root)
+        if err or rel_ok is None:
+            return None, f"unsafe_ioc_path:{err}", True
+        if rel_ok not in ioc_set:
+            return None, f"selected_ioc_not_found:{rel_ok}", False
+        return rel_ok, None, False
+    target_iocs = sorted({tf for tf in (target_files or []) if tf.lower().endswith(".ioc")})
+    if len(target_iocs) == 1:
+        if target_iocs[0] not in ioc_set:
+            return None, f"selected_ioc_not_found:{target_iocs[0]}", False
+        return target_iocs[0], None, False
+    if len(target_iocs) > 1:
+        return None, f"ambiguous_multiple_ioc_files:{','.join(target_iocs[:5])}", False
+    if len(ioc_files) == 1:
+        return ioc_files[0], None, False
+    if not ioc_files:
+        return None, "no_ioc_file_found", False
+    return None, f"ambiguous_multiple_ioc_files:{','.join(ioc_files[:5])}", False
 
 
 def _validate_log_report_dict(obj: Any) -> tuple[dict[str, Any] | None, str | None]:
@@ -1665,8 +1923,6 @@ def _validate_log_report_dict(obj: Any) -> tuple[dict[str, Any] | None, str | No
     gen_obj = obj.get("generated_records")
     prov = obj.get("provenance")
     terms = obj.get("terminators")
-    raw_paths = gen_obj.get("unique_source_header_paths") if isinstance(gen_obj, dict) else None
-    raw_other = gen_obj.get("other_count") if isinstance(gen_obj, dict) else None
     rc_val = obj.get("process_exit_code")
     st_val = obj.get("status")
     if (
@@ -1677,13 +1933,25 @@ def _validate_log_report_dict(obj: Any) -> tuple[dict[str, Any] | None, str | No
         or isinstance(rc_val, bool)
         or not isinstance(terms, dict)
         or not isinstance(gen_obj, dict)
-        or (raw_paths is not None and not (isinstance(raw_paths, list) and all(isinstance(x, str) for x in raw_paths)))
-        or (raw_other is not None and (not isinstance(raw_other, int) or isinstance(raw_other, bool)))
         or not isinstance(prov, dict)
-        or not isinstance(prov.get("log_sha256"), str)
-        or not prov.get("log_sha256")
     ):
         return None, "invalid_or_incomplete_log_report"
+    digest = prov.get("log_sha256")
+    if not isinstance(digest, str) or not _SHA256_HEX_RE.fullmatch(digest):
+        return None, "invalid_log_sha256"
+    for field in ("unique_source_header_paths", "other_records"):
+        paths = gen_obj.get(field)
+        if not isinstance(paths, list) or not all(isinstance(p, str) for p in paths):
+            return None, "invalid_generated_records"
+    for field in ("outside_project_count", "unsafe_path_count", "other_count", "source_header_count"):
+        count = gen_obj.get(field)
+        if type(count) is not int or count < 0:
+            return None, "invalid_generated_records"
+    if gen_obj["other_count"] != len(gen_obj["other_records"]) or not (
+        len(gen_obj["unique_source_header_paths"]) <= gen_obj["source_header_count"]
+        and bool(gen_obj["unique_source_header_paths"]) == bool(gen_obj["source_header_count"])
+    ):
+        return None, "invalid_generated_records"
     for bkey in ("timed_out", "is_excerpt"):
         bv = obj.get(bkey)
         if bv is not None and not isinstance(bv, bool):
@@ -1692,26 +1960,102 @@ def _validate_log_report_dict(obj: Any) -> tuple[dict[str, Any] | None, str | No
         tv = terms.get(tkey)
         if tv is not None and not isinstance(tv, bool):
             return None, "invalid_or_incomplete_log_report"
-    for pkey in ("mode", "run_id", "input_ioc_sha256", "input_snapshot_sha256", "output_snapshot_sha256"):
-        pv = prov.get(pkey)
-        if pv is not None and not isinstance(pv, str):
-            return None, "invalid_or_incomplete_log_report"
     st_up = st_val.upper()
     if st_up not in _VALID_LOG_STATUSES:
         return None, f"unknown_log_status:{st_up[:40]}"
     return obj, None
 
 
-def _tree_sha_with_swapped_ioc(snap_a: dict[str, Any], snap_b: dict[str, Any]) -> str:
-    """Compute snap_a tree digest if only its .ioc file(s) matched snap_b's .ioc digest(s)."""
-    ioc_b = {f["path"]: f["sha256"] for f in snap_b["files"] if f["category"] == "ioc"}
-    h = hashlib.sha256()
-    for f in snap_a["files"]:
-        if f["category"] == "build_artifact":
-            continue
-        sha = ioc_b.get(f["path"], f["sha256"]) if f["category"] == "ioc" else f["sha256"]
-        h.update(f"{f['path']}\0{sha}\n".encode())
-    return h.hexdigest()
+def _check_generation_evidence(
+    report: dict[str, Any],
+    root: Path,
+    tree_sha256: str,
+    failures: list[str],
+    blocked: list[str],
+    *,
+    prior: bool = False,
+) -> set[str] | None:
+    """Check both runs against their own output. None means coverage cannot be decided."""
+    prefix = "prior_" if prior else ""
+    status = report["status"].upper()
+    records = report["generated_records"]
+    terms = report["terminators"]
+    diagnostics = report.get("diagnostics")
+    diag = diagnostics if isinstance(diagnostics, dict) else {}
+    interrupted = status == "BLOCKED" and (
+        report.get("timed_out") or diag.get("dialog_or_timeout_signals")
+    )
+    if status == "FAIL" or diag.get("fatal_errors") or (
+        report["process_exit_code"] != 0 and not interrupted
+    ):
+        failures.append(f"prior_log_failed:{status}" if prior else "generation_log_failed")
+    if status == "BLOCKED" or report.get("timed_out"):
+        blocked.append("prior_log_blocked_or_timed_out" if prior else "generation_log_blocked")
+    if report.get("is_excerpt"):
+        blocked.append("prior_log_is_excerpt" if prior else "excerpt_cannot_prove_fresh_run")
+
+    measured = report["provenance"].get("project_snapshot_sha256")
+    bound = _is_valid_sha256_hex(measured)
+    if not bound:
+        blocked.append(f"{prefix}generated_path_ownership_unverified")
+    elif measured.strip().lower() != tree_sha256.lower():
+        failures.append(f"{prefix}generated_project_snapshot_mismatch")
+        bound = False
+
+    # A stopped process or a partial log cannot prove that the remaining files were omitted.
+    if interrupted or report.get("is_excerpt"):
+        return None
+    if not (terms.get("has_ok") is True and terms.get("has_bye") is True):
+        failures.append("prior_log_missing_terminators" if prior else "missing_cli_terminators_ok_or_bye")
+    if (root / ".cproject").is_file() and terms.get("has_end_cubeide") is not True:
+        failures.append("prior_log_missing_cubeide_service_terminator" if prior else "missing_cubeide_service_terminator")
+
+    sources = records["unique_source_header_paths"]
+    other = records["other_records"]
+    uncertain = records["outside_project_count"] or records["unsafe_path_count"]
+    if not sources and not other:
+        if uncertain or not bound:
+            if bound:
+                blocked.append(f"{prefix}generated_path_ownership_unverified")
+            return None
+        failures.append("prior_log_no_persistent_generated_files" if prior else "no_persistent_generated_files")
+    if not bound:
+        return None
+    verified: set[str] = set()
+    for paths, is_source in ((sources, True), (other, False)):
+        for path in paths:
+            rel, err = _validate_safe_rel_path(path, root)
+            if rel is None:
+                blocked.append(f"{prefix}invalid_generated_path_in_log:{err}")
+                continue
+            ext = Path(rel).suffix.lower()
+            if (ext in _SOURCE_EXTS) != is_source or ext == ".tmp":
+                blocked.append(f"{prefix}invalid_generated_path_in_log:wrong_category")
+            elif not (root / rel).is_file():
+                failures.append(f"{prefix}generated_file_missing_on_disk:{rel}")
+            elif is_source:
+                verified.add(rel)
+    if uncertain and not verified:
+        blocked.append(f"{prefix}generated_path_ownership_unverified")
+        return None
+    return verified
+
+
+
+_VERSION_KEYS = ("MxCube.Version", "MxDb.Version", "ProjectManager.FirmwarePackage")
+
+
+def _check_generation_db(
+    report: dict[str, Any], expected: str | None, blocked: list[str], prefix: str = ""
+) -> None:
+    observed = report.get("generation_dbs")
+    if observed is None and report.get("db_trace_raw"):
+        blocked.append(prefix + "missing_generation_db_evidence")
+    elif observed is not None:
+        if not isinstance(observed, list) or not all(isinstance(db, str) and db for db in observed):
+            blocked.append(prefix + "invalid_generation_db_evidence")
+        elif expected and any(db != expected for db in observed):
+            blocked.append(prefix + "generation_db_conflict")
 
 
 def compare_projects(
@@ -1723,8 +2067,9 @@ def compare_projects(
     log_report_path: Path | None = None,
     prior_log_report_path: Path | None = None,
     pre_gen_dir: Path | None = None,
+    ioc_name: str | None = None,
 ) -> dict[str, Any]:
-    """P0-04 & R1-P0-03: Compare before/after project copies with strict run provenance."""
+    """P0-04, R1-P0-03 & R1.4 (D1-D5): Compare before/after project copies with strict run provenance."""
     snap_a = snapshot_project(before_dir)
     snap_b = snapshot_project(after_dir)
     if snap_a.get("error") or snap_b.get("error"):
@@ -1745,9 +2090,79 @@ def compare_projects(
     after_root = after_dir.resolve()
     if before_root == after_root:
         blocked_reasons.append("same_directory_self_comparison")
+    if snap_a.get("escaped_symlinks"):
+        reasons.append("escaped_symlink_in_before_dir")
+    if snap_b.get("escaped_symlinks"):
+        reasons.append("escaped_symlink_in_after_dir")
+
+    # Pre-load expect manifest early so explicit IOC selection (ioc_file / target_files) is available to D1 & D4
+    protected_prefixes = ("APP/", "Lib/", "User/", "Bsp/")
+    expect_data: dict[str, Any] = {}
+    if expect_path is not None:
+        if not expect_path.is_file():
+            blocked_reasons.append("expect_file_not_found")
+        else:
+            try:
+                loaded_exp = json.loads(expect_path.read_text(encoding="utf-8"))
+                if not isinstance(loaded_exp, dict):
+                    blocked_reasons.append("invalid_expect_manifest_type")
+                else:
+                    expect_data = loaded_exp
+                    if "protected_dirs" in expect_data and isinstance(expect_data["protected_dirs"], list):
+                        protected_prefixes = tuple(str(x) for x in expect_data["protected_dirs"])
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+                blocked_reasons.append("invalid_expect_manifest_json")
+
+    # The CLI, manifest and approved targets must identify the same IOC.
+    raw_expect_targets = expect_data.get("target_files")
+    safe_expect_target_iocs: list[str] = []
+    if isinstance(raw_expect_targets, list):
+        for item in raw_expect_targets:
+            if isinstance(item, str) and item.strip().lower().endswith(".ioc"):
+                rel_ok, _ = _validate_safe_rel_path(item, after_root)
+                if rel_ok is not None:
+                    safe_expect_target_iocs.append(rel_ok)
+    selectors = set(safe_expect_target_iocs)
+    hints = [ioc_name] if ioc_name is not None else []
+    if "ioc_file" in expect_data:
+        hints.append(expect_data["ioc_file"])
+    for hint in hints:
+        rel_ok, err = _validate_safe_rel_path(hint, after_root)
+        if rel_ok is None:
+            reasons.append(f"unsafe_ioc_path:{err}")
+        else:
+            selectors.add(rel_ok)
+    conflict = len(selectors) > 1
+    if conflict:
+        blocked_reasons.append("conflicting_ioc_selection")
+    explicit_ioc_hint = next(iter(selectors)) if len(selectors) == 1 else None
+
+    # Resolve true generation input directory & snapshot by mode (D1: no hypothetical swapped-IOC bypass!)
+    real_in_root: Path | None = None
+    real_in_snap: dict[str, Any] | None = None
+    if mode in ("control", "repeat"):
+        real_in_root = before_root
+        real_in_snap = snap_a
+    elif mode == "change":
+        if pre_gen_dir is None:
+            blocked_reasons.append("change_mode_requires_pre_gen_dir")
+        else:
+            pre_root = pre_gen_dir.resolve()
+            if pre_root == after_root:
+                blocked_reasons.append("pre_gen_dir_same_as_after_dir")
+            else:
+                snap_pre = snapshot_project(pre_gen_dir)
+                if snap_pre.get("error"):
+                    blocked_reasons.append("pre_gen_dir_unreadable")
+                else:
+                    real_in_root = pre_root
+                    real_in_snap = snap_pre
+                    if snap_pre.get("escaped_symlinks"):
+                        reasons.append("escaped_symlink_in_pre_gen_dir")
 
     # Strict run log provenance validation across ALL 3 modes (control, change, repeat)
     log_status: str | None = None
+    prior_log_status: str | None = None
     log_data: dict[str, Any] | None = None
     if log_report_path is None:
         blocked_reasons.append("missing_run_log_evidence")
@@ -1767,104 +2182,148 @@ def compare_projects(
                 log_data = valid_log
                 log_status = str(valid_log["status"]).upper()
 
+    expected_db: str | None = None
+    verified_gen_paths: set[str] | None = None
     if log_data is not None:
         prov = log_data["provenance"]
-        terms = log_data["terminators"]
-        gen_rec = log_data["generated_records"]
-        if log_status == "FAIL" or log_data.get("process_exit_code") != 0:
-            reasons.append("generation_log_failed")
-        elif log_status == "BLOCKED" or log_data.get("timed_out"):
-            blocked_reasons.append("generation_log_blocked")
-        if log_data.get("is_excerpt"):
-            blocked_reasons.append("excerpt_cannot_prove_fresh_run")
+        verified_gen_paths = _check_generation_evidence(
+            log_data, after_root, snap_b["tree_sha256"], reasons, blocked_reasons
+        )
 
-        # Persistent generated files & disk existence
-        src_hdr_paths = list(gen_rec.get("unique_source_header_paths") or [])
-        other_cnt = int(gen_rec.get("other_count") or 0)
-        if not src_hdr_paths and other_cnt == 0:
-            reasons.append("no_persistent_generated_files")
-        for rel in src_hdr_paths:
-            if not (after_root / rel).is_file():
-                reasons.append(f"generated_file_missing_on_disk:{rel}")
+        # D2: Require valid non-empty run_id and mode across ALL 3 modes
+        id_fails, id_blocked = _validate_log_provenance_identity(prov, expected_mode=mode)
+        reasons.extend(id_fails)
+        blocked_reasons.extend(id_blocked)
 
-        # CubeIDE terminator check when project uses CubeIDE (.cproject present)
-        if (after_root / ".cproject").is_file() and terms.get("has_end_cubeide") is not True:
-            reasons.append("missing_cubeide_service_terminator")
-        if not (terms.get("has_ok") is True and terms.get("has_bye") is True):
-            reasons.append("missing_cli_terminators_ok_or_bye")
-
-        # Provenance binding checks across ALL 3 modes (require non-empty input & output snapshot binding!)
-        prov_mode = prov.get("mode")
-        if prov_mode and prov_mode != mode:
-            reasons.append(f"log_mode_mismatch:{prov_mode}!={mode}")
+        # Output & input tree snapshot binding across ALL 3 modes
         out_sha = prov.get("output_snapshot_sha256")
-        if not out_sha:
+        if not isinstance(out_sha, str) or not out_sha.strip():
             blocked_reasons.append("log_missing_output_snapshot_binding")
-        elif out_sha != snap_b["tree_sha256"]:
+        elif not _is_valid_sha256_hex(out_sha):
+            blocked_reasons.append("log_invalid_output_snapshot_format")
+        elif out_sha.strip().lower() != snap_b["tree_sha256"].lower():
             reasons.append("log_output_snapshot_mismatch")
-        in_sha = prov.get("input_snapshot_sha256")
-        if not in_sha:
-            blocked_reasons.append("log_missing_input_snapshot_binding")
-        elif mode in ("control", "repeat"):
-            if in_sha != snap_a["tree_sha256"]:
-                reasons.append("log_input_snapshot_mismatch")
-        elif mode == "change":
-            if pre_gen_dir is not None:
-                snap_pre = snapshot_project(pre_gen_dir)
-                if snap_pre.get("error"):
-                    blocked_reasons.append("pre_gen_dir_unreadable")
-                elif in_sha != snap_pre["tree_sha256"]:
-                    reasons.append("log_input_snapshot_mismatch")
-            else:
-                valid_in_shas = {snap_a["tree_sha256"], _tree_sha_with_swapped_ioc(snap_a, snap_b)}
-                if in_sha not in valid_in_shas:
-                    reasons.append("log_input_snapshot_mismatch")
 
-        if mode == "repeat":
-            if not (prov.get("run_id") and prov.get("input_snapshot_sha256") and prov.get("output_snapshot_sha256")):
-                blocked_reasons.append("repeat_requires_independent_run_provenance")
-            if prior_log_report_path is not None:
-                if not prior_log_report_path.is_file():
-                    blocked_reasons.append("prior_log_report_not_found")
+        in_sha = prov.get("input_snapshot_sha256")
+        if not isinstance(in_sha, str) or not in_sha.strip():
+            blocked_reasons.append("log_missing_input_snapshot_binding")
+        elif not _is_valid_sha256_hex(in_sha):
+            blocked_reasons.append("log_invalid_input_snapshot_format")
+        elif real_in_snap is not None and in_sha.strip().lower() != real_in_snap["tree_sha256"].lower():
+            reasons.append("log_input_snapshot_mismatch")
+
+        # D1: Independently verify raw-byte SHA-256 of the real input .ioc fed to CubeMX
+        in_ioc_sha = prov.get("input_ioc_sha256")
+        if not isinstance(in_ioc_sha, str) or not in_ioc_sha.strip():
+            blocked_reasons.append("log_missing_input_ioc_sha256")
+        elif not _is_valid_sha256_hex(in_ioc_sha):
+            blocked_reasons.append("log_invalid_input_ioc_sha256_format")
+        elif not conflict and real_in_snap is not None and real_in_root is not None:
+            ioc_rel, ioc_err, ioc_hard = _select_ioc_rel_path(
+                real_in_snap,
+                real_in_root,
+                explicit_ioc=explicit_ioc_hint,
+                target_files=safe_expect_target_iocs,
+            )
+            if ioc_err or ioc_rel is None:
+                if ioc_hard:
+                    reasons.append(ioc_err or "unsafe_ioc_path")
                 else:
+                    blocked_reasons.append(ioc_err or "input_ioc_selection_failed")
+            else:
+                in_file_map = {f["path"]: f["sha256"] for f in real_in_snap["files"]}
+                actual_ioc_sha = in_file_map.get(ioc_rel)
+                if actual_ioc_sha is None:
                     try:
-                        prior_raw: Any = json.loads(prior_log_report_path.read_text(encoding="utf-8"))
-                    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-                        prior_raw = _JSON_LOAD_ERR
-                        blocked_reasons.append("invalid_prior_log_report_json")
-                    if prior_raw is not _JSON_LOAD_ERR:
-                        prior_data, prior_err = _validate_log_report_dict(prior_raw)
-                        if prior_err is not None or prior_data is None:
-                            blocked_reasons.append(f"invalid_prior_log_report:{prior_err}")
-                        else:
-                            prior_prov = prior_data["provenance"]
-                            prior_terms = prior_data["terminators"]
-                            prior_st = str(prior_data["status"]).upper()
-                            if prior_st == "FAIL" or prior_data.get("process_exit_code") != 0:
-                                reasons.append(f"prior_log_failed:{prior_st}")
-                            elif prior_st == "BLOCKED" or prior_data.get("timed_out") is True:
-                                blocked_reasons.append("prior_log_blocked_or_timed_out")
-                            if prior_data.get("is_excerpt") is True:
-                                blocked_reasons.append("prior_log_is_excerpt")
-                            if not (prior_terms.get("has_ok") is True and prior_terms.get("has_bye") is True):
-                                reasons.append("prior_log_missing_terminators")
-                            prior_out_sha = prior_prov.get("output_snapshot_sha256")
-                            if not prior_out_sha:
-                                blocked_reasons.append("prior_log_missing_output_snapshot")
-                            elif prior_out_sha != snap_a["tree_sha256"]:
-                                reasons.append("prior_log_output_snapshot_mismatch")
-                            if (
-                                prior_prov.get("run_id")
-                                and prov.get("run_id")
-                                and prior_prov.get("run_id") == prov.get("run_id")
-                            ):
-                                blocked_reasons.append("repeat_reused_prior_run_id")
-                            if (
-                                prior_prov.get("log_sha256")
-                                and prov.get("log_sha256")
-                                and prior_prov.get("log_sha256") == prov.get("log_sha256")
-                            ):
-                                blocked_reasons.append("repeat_reused_prior_log_content")
+                        actual_ioc_sha = hashlib.sha256((real_in_root / ioc_rel).read_bytes()).hexdigest()
+                    except OSError:
+                        blocked_reasons.append(f"unreadable_input_ioc:{ioc_rel}")
+                        actual_ioc_sha = None
+                if actual_ioc_sha is not None and in_ioc_sha.strip().lower() != actual_ioc_sha.lower():
+                    reasons.append(f"input_ioc_digest_mismatch:{ioc_rel}")
+
+                # The expected functional delta must never silently authorize a toolchain migration.
+                # Check both sides against the actual input, even when A and B migrated identically.
+                try:
+                    source, _, _ = _parse_ioc_logical(real_in_root / ioc_rel)
+                    expected_db = source.get("MxDb.Version")
+                    _check_generation_db(log_data, expected_db, blocked_reasons)
+                    for root, snap in ((before_root, snap_a), (after_root, snap_b)):
+                        if root == real_in_root or not any(f["path"] == ioc_rel for f in snap["files"]):
+                            continue
+                        other, _, _ = _parse_ioc_logical(root / ioc_rel)
+                        for key in _VERSION_KEYS:
+                            if source.get(key) != other.get(key):
+                                reasons.append(f"version_drift:{ioc_rel}:{key}")
+                except (OSError, UnicodeDecodeError, ValueError):
+                    blocked_reasons.append(f"unreadable_ioc_versions:{ioc_rel}")
+
+    # D5: Repeat mode MUST supply an independent, valid --prior-log-report
+    if mode == "repeat":
+        if prior_log_report_path is None:
+            blocked_reasons.append("missing_prior_log_report")
+        elif not prior_log_report_path.is_file():
+            blocked_reasons.append("prior_log_report_not_found")
+        else:
+            if (
+                log_report_path is not None
+                and log_report_path.is_file()
+                and prior_log_report_path.resolve() == log_report_path.resolve()
+            ):
+                blocked_reasons.append("repeat_self_compared_log_report")
+            try:
+                prior_raw: Any = json.loads(prior_log_report_path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+                prior_raw = _JSON_LOAD_ERR
+                blocked_reasons.append("invalid_prior_log_report_json")
+            if prior_raw is not _JSON_LOAD_ERR:
+                prior_data, prior_err = _validate_log_report_dict(prior_raw)
+                if prior_err is not None or prior_data is None:
+                    blocked_reasons.append(f"invalid_prior_log_report:{prior_err}")
+                else:
+                    prior_prov = prior_data["provenance"]
+                    prior_st = str(prior_data["status"]).upper()
+                    prior_log_status = prior_st
+                    _check_generation_db(prior_data, expected_db, blocked_reasons, "prior_")
+
+                    p_id_fails, p_id_blocked = _validate_log_provenance_identity(
+                        prior_prov, expected_mode=None, prefix="prior_"
+                    )
+                    reasons.extend(p_id_fails)
+                    blocked_reasons.extend(p_id_blocked)
+
+                    _check_generation_evidence(
+                        prior_data, before_root, snap_a["tree_sha256"], reasons, blocked_reasons, prior=True
+                    )
+
+                    prior_out_sha = prior_prov.get("output_snapshot_sha256")
+                    if not isinstance(prior_out_sha, str) or not prior_out_sha.strip():
+                        blocked_reasons.append("prior_log_missing_output_snapshot")
+                    elif not _is_valid_sha256_hex(prior_out_sha):
+                        blocked_reasons.append("prior_log_invalid_output_snapshot_format")
+                    elif prior_out_sha.strip().lower() != snap_a["tree_sha256"].lower():
+                        reasons.append("prior_log_output_snapshot_mismatch")
+
+                    prior_in_sha = prior_prov.get("input_snapshot_sha256")
+                    if not isinstance(prior_in_sha, str) or not prior_in_sha.strip():
+                        blocked_reasons.append("prior_log_missing_input_snapshot")
+                    elif not _is_valid_sha256_hex(prior_in_sha):
+                        blocked_reasons.append("prior_log_invalid_input_snapshot_format")
+
+                    prior_in_ioc = prior_prov.get("input_ioc_sha256")
+                    if not isinstance(prior_in_ioc, str) or not prior_in_ioc.strip():
+                        blocked_reasons.append("prior_log_missing_input_ioc_sha256")
+                    elif not _is_valid_sha256_hex(prior_in_ioc):
+                        blocked_reasons.append("prior_log_invalid_input_ioc_sha256_format")
+
+                    if log_data is not None:
+                        cur_prov = log_data["provenance"]
+                        p_rid = prior_prov.get("run_id")
+                        c_rid = cur_prov.get("run_id")
+                        if isinstance(p_rid, str) and isinstance(c_rid, str) and p_rid.strip() and p_rid.strip() == c_rid.strip():
+                            blocked_reasons.append("repeat_reused_prior_run_id")
+                        if prior_prov["log_sha256"].lower() == cur_prov["log_sha256"].lower():
+                            blocked_reasons.append("repeat_reused_prior_log_content")
 
     files_a = {f["path"]: f for f in snap_a["files"]}
     files_b = {f["path"]: f for f in snap_b["files"]}
@@ -1919,31 +2378,15 @@ def compare_projects(
     if uc_modified:
         reasons.append(f"user_code_blocks_modified:{len(uc_modified)}")
 
-    protected_prefixes = ("APP/", "Lib/", "User/", "Bsp/")
-    expect_data: dict[str, Any] = {}
-    if expect_path is not None:
-        if not expect_path.is_file():
-            blocked_reasons.append("expect_file_not_found")
-        else:
-            try:
-                loaded_exp = json.loads(expect_path.read_text(encoding="utf-8"))
-                if not isinstance(loaded_exp, dict):
-                    blocked_reasons.append("invalid_expect_manifest_type")
-                else:
-                    expect_data = loaded_exp
-                    if "protected_dirs" in expect_data and isinstance(expect_data["protected_dirs"], list):
-                        protected_prefixes = tuple(str(x) for x in expect_data["protected_dirs"])
-            except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-                blocked_reasons.append("invalid_expect_manifest_json")
-
     protected_changes = [
         p for p in persistent_changes if p.startswith(protected_prefixes)
     ]
     if protected_changes:
         reasons.append(f"protected_dir_modified:{','.join(protected_changes[:5])}")
 
-    # Mode-specific checks (R1-P0-02 & R1-P0-03)
+    # Mode-specific checks (R1-P0-02, R1-P0-03 & R1.4 D3/D4)
     conditional_review_notes: list[str] = []
+    gen_target_coverage: dict[str, Any] | None = None
     if mode == "change":
         if expect_path is None:
             blocked_reasons.append("change_mode_requires_expect_manifest")
@@ -1957,6 +2400,7 @@ def compare_projects(
             raw_allowed_adds = expect_data.get("allowed_additions") or []
             raw_allowed_dels = expect_data.get("allowed_deletions") or []
             raw_allowed_ioc_keys = expect_data.get("allowed_ioc_keys")
+            raw_exp_ioc_values = expect_data.get("expected_ioc_values")
 
             if not isinstance(raw_targets, list) or not raw_targets:
                 blocked_reasons.append("expect_manifest_missing_target_files")
@@ -2021,13 +2465,182 @@ def compare_projects(
                     else:
                         allowed_dels.add(rel_ok)
 
-            # Collect allowed IOC keys from either allowed_ioc_keys or allowed_changes[<ioc>]
+            ioc_out_rel, ioc_out_err, ioc_out_hard = _select_ioc_rel_path(
+                snap_b, after_root, explicit_ioc=explicit_ioc_hint, target_files=target_files
+            )
+            # A file-scoped key list is an alternative to allowed_ioc_keys, never a
+            # global allowance for every IOC with the same property name.
             allowed_ioc_keys: set[str] = set()
-            if isinstance(raw_allowed_ioc_keys, list):
-                allowed_ioc_keys.update(str(k) for k in raw_allowed_ioc_keys)
-            for rel_k, vals in allowed_changes.items():
-                if rel_k.endswith(".ioc"):
-                    allowed_ioc_keys.update(vals)
+            key_lists = [raw_allowed_ioc_keys] if "allowed_ioc_keys" in expect_data else []
+            if isinstance(raw_allowed_changes, dict):
+                for raw_file, vals in raw_allowed_changes.items():
+                    if not raw_file.strip().lower().endswith(".ioc"):
+                        continue
+                    rel_k, _ = _validate_safe_rel_path(raw_file, after_root)
+                    if rel_k != ioc_out_rel:
+                        blocked_reasons.append("conflicting_ioc_selection")
+                    else:
+                        key_lists.append(vals)
+            for keys in key_lists:
+                if not isinstance(keys, list) or not keys or not all(
+                    isinstance(key, str) and key.strip() for key in keys
+                ):
+                    blocked_reasons.append("invalid_or_missing_ioc_scope")
+                else:
+                    allowed_ioc_keys.update(key.strip() for key in keys)
+
+            # D3: Every source/header file in approved target_files MUST appear in this run's verified generated paths
+            req_gen_sources = sorted({tf for tf in target_files if Path(tf).suffix.lower() in _SOURCE_EXTS})
+            if not req_gen_sources:
+                blocked_reasons.append("missing_generated_source_target")
+            for target in req_gen_sources:
+                if not expected_snippets.get(target):
+                    blocked_reasons.append(f"missing_target_assertion:{target}")
+            if log_data is not None and req_gen_sources:
+                verified = verified_gen_paths or set()
+                missing_gen_targets = sorted(set(req_gen_sources) - verified)
+                gen_target_coverage = {
+                    "required_targets": req_gen_sources,
+                    "matched_in_log": sorted(set(req_gen_sources) & verified),
+                    "missing_in_log": missing_gen_targets,
+                }
+                if missing_gen_targets and verified_gen_paths is not None:
+                    reasons.append(f"required_generated_file_missing:{','.join(missing_gen_targets)}")
+
+            # D4: Validate expected_ioc_values schema and enforce BOTH pre-gen (B_pre) and output (B) IOC values
+            def ioc_hashes(snap: dict[str, Any]) -> dict[str, str]:
+                return {f["path"]: f["sha256"] for f in snap["files"] if f["category"] == "ioc"}
+
+            baseline_iocs = ioc_hashes(snap_a)
+            pre_iocs = ioc_hashes(real_in_snap) if real_in_snap is not None else baseline_iocs
+            output_iocs = ioc_hashes(snap_b)
+            ioc_mod_in_scope = bool(
+                safe_expect_target_iocs or key_lists or raw_exp_ioc_values is not None
+                or baseline_iocs != pre_iocs or baseline_iocs != output_iocs
+            )
+            if ioc_mod_in_scope and not key_lists:
+                blocked_reasons.append("invalid_or_missing_ioc_scope")
+            if ioc_out_rel is not None and not conflict:
+                for path in sorted(baseline_iocs.keys() | pre_iocs.keys() | output_iocs.keys()):
+                    if path != ioc_out_rel and not (
+                        baseline_iocs.get(path) == pre_iocs.get(path) == output_iocs.get(path)
+                    ):
+                        reasons.append(f"unauthorized_ioc_change:{path}")
+            expected_ioc_spec: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {}
+            if raw_exp_ioc_values is None:
+                if ioc_mod_in_scope:
+                    blocked_reasons.append("expect_manifest_missing_expected_ioc_values")
+            elif not isinstance(raw_exp_ioc_values, dict) or not raw_exp_ioc_values:
+                blocked_reasons.append("expect_manifest_invalid_expected_ioc_values")
+            else:
+                def _parse_val_list(raw_v: Any) -> tuple[str, ...] | None:
+                    if isinstance(raw_v, str) and raw_v.strip():
+                        return (raw_v.strip(),)
+                    if isinstance(raw_v, list) and raw_v and all(isinstance(x, str) and x.strip() for x in raw_v):
+                        return tuple(x.strip() for x in raw_v)
+                    return None
+
+                for raw_k, raw_v in raw_exp_ioc_values.items():
+                    if not isinstance(raw_k, str) or not raw_k.strip():
+                        blocked_reasons.append("invalid_expected_ioc_key")
+                        continue
+                    k_clean = raw_k.strip()
+                    if k_clean in expected_ioc_spec:
+                        blocked_reasons.append(f"ambiguous_expected_ioc_value:{k_clean}")
+                        continue
+                    if isinstance(raw_v, str):
+                        if not raw_v.strip():
+                            blocked_reasons.append(f"ambiguous_expected_ioc_value:{k_clean}")
+                        else:
+                            expected_ioc_spec[k_clean] = ((raw_v.strip(),), (raw_v.strip(),))
+                    elif isinstance(raw_v, dict):
+                        pre_opts = _parse_val_list(raw_v.get("pre"))
+                        post_opts = _parse_val_list(raw_v.get("post"))
+                        reason_txt = raw_v.get("reason")
+                        if pre_opts is None or post_opts is None or not isinstance(reason_txt, str) or not reason_txt.strip():
+                            blocked_reasons.append(f"invalid_expected_ioc_value_spec:{k_clean}")
+                        else:
+                            expected_ioc_spec[k_clean] = (pre_opts, post_opts)
+                    else:
+                        blocked_reasons.append(f"invalid_expected_ioc_value_type:{k_clean}")
+
+                uncovered_keys = sorted(k for k in allowed_ioc_keys if k not in expected_ioc_spec)
+                if uncovered_keys:
+                    blocked_reasons.append(
+                        f"expect_manifest_uncovered_ioc_keys:{','.join(uncovered_keys[:5])}"
+                    )
+
+            if expected_ioc_spec:
+                # 1. Verify B_pre (input) IOC matches expected pre-generation values without duplicate keys
+                if real_in_snap is not None and real_in_root is not None:
+                    ioc_pre_rel, ioc_pre_err, ioc_pre_hard = _select_ioc_rel_path(
+                        real_in_snap,
+                        real_in_root,
+                        explicit_ioc=ioc_out_rel or explicit_ioc_hint,
+                        target_files=target_files,
+                    )
+                    if ioc_pre_err or ioc_pre_rel is None:
+                        (reasons if ioc_pre_hard else blocked_reasons).append(
+                            ioc_pre_err or "pre_gen_ioc_selection_failed"
+                        )
+                    else:
+                        try:
+                            kv_pre, dup_pre, perr_pre = _parse_ioc_logical(real_in_root / ioc_pre_rel)
+                        except (OSError, UnicodeDecodeError, ValueError):
+                            blocked_reasons.append(f"unreadable_pre_gen_ioc:{ioc_pre_rel}")
+                            kv_pre, dup_pre, perr_pre = None, [], []
+                        if kv_pre is not None:
+                            if perr_pre:
+                                blocked_reasons.append(f"malformed_pre_gen_ioc:{ioc_pre_rel}")
+                            if dup_pre:
+                                reasons.append(f"duplicate_ioc_keys_in_pre_gen:{ioc_pre_rel}:{','.join(dup_pre[:5])}")
+                            for k_exp, (want_pre, _want_post) in sorted(expected_ioc_spec.items()):
+                                if k_exp not in kv_pre:
+                                    reasons.append(f"input_ioc_key_missing:{k_exp}")
+                                elif kv_pre[k_exp] not in want_pre:
+                                    reasons.append(
+                                        f"input_ioc_value_mismatch:{k_exp}:expected={'|'.join(want_pre)}:actual={kv_pre[k_exp]}"
+                                    )
+                            # Check before_root vs pre_gen_root for unauthorized IOC edits before generation
+                            if allowed_ioc_keys and (before_root / ioc_pre_rel).is_file():
+                                try:
+                                    kv_bef, _, _ = _parse_ioc_logical(before_root / ioc_pre_rel)
+                                    diff_pre = sorted(
+                                        k for k in (set(kv_bef) | set(kv_pre)) if kv_bef.get(k) != kv_pre.get(k)
+                                    )
+                                    bad_pre = [
+                                        k for k in diff_pre if not _benign_control_ioc_key(k, allowed_ioc_keys)
+                                    ]
+                                    if bad_pre:
+                                        reasons.append(
+                                            f"unauthorized_pre_gen_ioc_key_change:{ioc_pre_rel}:{','.join(bad_pre[:5])}"
+                                        )
+                                except (OSError, UnicodeDecodeError, ValueError):
+                                    pass
+
+                # 2. Verify B (output) IOC matches expected post-generation values without duplicate keys
+                if ioc_out_err or ioc_out_rel is None:
+                    (reasons if ioc_out_hard else blocked_reasons).append(
+                        ioc_out_err or "output_ioc_selection_failed"
+                    )
+                else:
+                    try:
+                        kv_out, dup_out, perr_out = _parse_ioc_logical(after_root / ioc_out_rel)
+                    except (OSError, UnicodeDecodeError, ValueError):
+                        blocked_reasons.append(f"unreadable_output_ioc:{ioc_out_rel}")
+                        kv_out, dup_out, perr_out = None, [], []
+                    if kv_out is not None:
+                        if perr_out:
+                            blocked_reasons.append(f"malformed_output_ioc:{ioc_out_rel}")
+                        if dup_out:
+                            reasons.append(f"duplicate_ioc_keys_in_output:{ioc_out_rel}:{','.join(dup_out[:5])}")
+                        for k_exp, (_want_pre, want_post) in sorted(expected_ioc_spec.items()):
+                            if k_exp not in kv_out:
+                                reasons.append(f"output_ioc_key_missing:{k_exp}")
+                            elif kv_out[k_exp] not in want_post:
+                                reasons.append(
+                                    f"output_ioc_value_mismatch:{k_exp}:expected={'|'.join(want_post)}:actual={kv_out[k_exp]}"
+                                )
 
             # 1. Cross-file unauthorized addition / deletion / modification guard
             target_set = set(target_files)
@@ -2046,15 +2659,17 @@ def compare_projects(
                 if cat == "build_artifact":
                     continue
                 if cat == "ioc":
-                    if p not in target_set and p not in allowed_changes and not allowed_ioc_keys:
-                        reasons.append(f"unauthorized_ioc_change:{p}")
-                    else:
+                    if p == ioc_out_rel:
                         try:
-                            kv_a = _parse_simple_ioc(before_root / p)
-                            kv_b = _parse_simple_ioc(after_root / p)
-                        except (OSError, UnicodeDecodeError):
+                            kv_a, _dup_a, perr_a = _parse_ioc_logical(before_root / p)
+                            kv_b, dup_b, perr_b = _parse_ioc_logical(after_root / p)
+                        except (OSError, UnicodeDecodeError, ValueError):
                             reasons.append(f"unreadable_ioc:{p}")
                             continue
+                        if perr_a or perr_b:
+                            blocked_reasons.append(f"malformed_ioc:{p}")
+                        if dup_b and not any(r.startswith(f"duplicate_ioc_keys_in_output:{p}:") for r in reasons):
+                            reasons.append(f"duplicate_ioc_keys_in_output:{p}:{','.join(dup_b[:5])}")
                         if allowed_ioc_keys:
                             diff_keys = sorted(
                                 k for k in (set(kv_a) | set(kv_b)) if kv_a.get(k) != kv_b.get(k)
@@ -2167,11 +2782,15 @@ def compare_projects(
             cat = (files_b.get(p) or files_a.get(p))["category"]
             if cat == "ioc" and p in changed:
                 try:
-                    kv_a = _parse_simple_ioc(before_root / p)
-                    kv_b = _parse_simple_ioc(after_root / p)
-                except (OSError, UnicodeDecodeError):
+                    kv_a, _, perr_a = _parse_ioc_logical(before_root / p)
+                    kv_b, dup_b, perr_b = _parse_ioc_logical(after_root / p)
+                except (OSError, UnicodeDecodeError, ValueError):
                     reasons.append(f"control_mode_unreadable_ioc:{p}")
                     continue
+                if perr_a or perr_b:
+                    blocked_reasons.append(f"control_mode_malformed_ioc:{p}")
+                if dup_b:
+                    reasons.append(f"control_mode_duplicate_ioc_keys:{p}:{','.join(dup_b[:5])}")
                 diff_keys = sorted(
                     k for k in (set(kv_a) | set(kv_b)) if kv_a.get(k) != kv_b.get(k)
                 )
@@ -2210,7 +2829,12 @@ def compare_projects(
     elif blocked_reasons:
         status = "BLOCKED"
         out_rc = EXIT_BLOCKED
-    elif log_status == "CONDITIONAL_PASS" or uc_preserved_eol or snap_b["decode_errors"]:
+    elif (
+        log_status == "CONDITIONAL_PASS"
+        or prior_log_status == "CONDITIONAL_PASS"
+        or uc_preserved_eol
+        or snap_b["decode_errors"]
+    ):
         status = "CONDITIONAL_PASS"
         out_rc = EXIT_OK
     else:
@@ -2248,6 +2872,7 @@ def compare_projects(
                 "added": uc_added,
                 "broken_markers": snap_b["broken_user_code_markers"],
             },
+            "generated_target_coverage": gen_target_coverage,
             "failure_reasons": reasons,
             "blocked_reasons": blocked_reasons,
         }
@@ -2781,7 +3406,14 @@ def _inspect_elf_basic(elf_path: Path, symbol: str | None) -> dict[str, Any]:
         return info
     size_bin = shutil.which("arm-none-eabi-size")
     if size_bin:
-        proc = subprocess.run([size_bin, str(elf_path)], capture_output=True, text=True, check=False)
+        proc = subprocess.run(
+            [size_bin, str(elf_path)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
         if proc.returncode == 0 and len(proc.stdout.splitlines()) >= 2:
             parts = proc.stdout.splitlines()[1].split()
             if len(parts) >= 4:
@@ -2793,6 +3425,8 @@ def _inspect_elf_basic(elf_path: Path, symbol: str | None) -> dict[str, Any]:
                 [objdump_bin, "-d", f"--disassemble={symbol}", str(elf_path)],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 check=False,
             )
             if proc.returncode == 0 and symbol in proc.stdout:
@@ -3248,6 +3882,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_cmp.add_argument("--log-report", type=Path, default=None)
     p_cmp.add_argument("--prior-log-report", type=Path, default=None)
     p_cmp.add_argument("--pre-gen-dir", type=Path, default=None)
+    p_cmp.add_argument("--ioc", dest="ioc_name", default=None, help="Explicit .ioc relative path when multiple exist.")
 
     p_bld = sub.add_parser("compare-builds", help="Compare build coverage, diagnostics, BIN/ELF/MAP.")
     p_bld.add_argument("ref_log", type=Path)
@@ -3301,6 +3936,7 @@ def main(argv: list[str] | None = None) -> int:
                 log_report_path=args.log_report,
                 prior_log_report_path=args.prior_log_report,
                 pre_gen_dir=args.pre_gen_dir,
+                ioc_name=args.ioc_name,
             )
         else:
             res = compare_builds(

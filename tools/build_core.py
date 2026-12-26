@@ -35,6 +35,9 @@ def build(output: Path, *, skill_only: bool = False) -> Path:
     if version != manifest["version"]:
         raise ValueError("pyproject.toml and manifest.json disagree on version")
     files["INSTALL.md"] = (ROOT / "evals/contest/INSTALL-core.md").read_bytes()
+    # Match .gitattributes for the packaged JSON index only. Reviewed payloads
+    # below are always hashed and archived byte-for-byte.
+    files[INPUTS] = files[INPUTS].replace(b"\r\n", b"\n")
     inputs = json.loads(files[INPUTS])
     actual_skill_files = sorted(
         p.relative_to(ROOT).as_posix()
@@ -43,6 +46,28 @@ def build(output: Path, *, skill_only: bool = False) -> Path:
     )
     if sorted(inputs["core"]) != actual_skill_files:
         raise ValueError("inputs.json core list does not match skills/schfirm/ contents")
+    core = manifest.get("core")
+    entry = "skills/schfirm/SKILL.md"
+    if not isinstance(core, dict) or core.get("skill_entry") != entry:
+        raise ValueError("manifest.json core.skill_entry must identify the bundled Skill")
+    covered = {entry}
+    for field, directory in (
+        ("references", "references"),
+        ("standalone_scripts", "scripts"),
+        ("examples", "examples"),
+    ):
+        expected_paths = [p for p in actual_skill_files if p.startswith(f"skills/schfirm/{directory}/")]
+        declared_paths = core.get(field)
+        if not isinstance(declared_paths, list) or not all(isinstance(p, str) for p in declared_paths):
+            raise ValueError(f"manifest.json core.{field} must list paths")
+        if sorted(declared_paths) != expected_paths:
+            raise ValueError(f"manifest.json core.{field} does not match bundled files")
+        covered.update(expected_paths)
+    if covered != set(actual_skill_files):
+        raise ValueError("manifest.json core layout does not cover bundled Skill files")
+    if inputs["sha256"].keys() & inputs["review_sha256"].keys():
+        raise ValueError("inputs.json has overlapping reviewed inputs")
+
     missing_core_hashes = sorted(set(actual_skill_files) - set(inputs["sha256"]))
     if missing_core_hashes:
         raise ValueError(f"Unreviewed skill files missing from sha256: {missing_core_hashes}")

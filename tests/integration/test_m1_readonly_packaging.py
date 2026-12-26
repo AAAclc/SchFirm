@@ -306,6 +306,38 @@ def test_balance_archive_digest(balance_zip: Path) -> None:
     assert zipfile.is_zipfile(balance_zip)
 
 
+def test_r15_package_inputs_line_endings(tmp_path: Path) -> None:
+    """A Windows editor changing only the index newlines must not alter the release."""
+    index = "evals/contest/fixtures/inputs.json"
+    raw = (REPO_ROOT / index).read_bytes().replace(b"\r\n", b"\n")
+    inputs = json.loads(raw)
+    copy = tmp_path / "source"
+    paths = {
+        "LICENSE", "THIRD_PARTY_NOTICES.md", "README.md", "pyproject.toml",
+        "manifest.json", "tools/build_core.py", "evals/contest/INSTALL-core.md",
+        *inputs["sha256"], *inputs["review_sha256"],
+        *(p.relative_to(REPO_ROOT) for p in (REPO_ROOT / "src/schfirm").glob("*.py")),
+    }
+    for name in paths:
+        (copy / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(REPO_ROOT / name, copy / name)
+    (copy / index).parent.mkdir(parents=True, exist_ok=True)
+    archives = []
+    for label, content in (("lf", raw), ("crlf", raw.replace(b"\n", b"\r\n"))):
+        (copy / index).write_bytes(content)
+        dest = tmp_path / label
+        subprocess.run(
+            [sys.executable, "-I", "-B", "-S", copy / "tools/build_core.py", dest],
+            cwd=copy, check=True,
+        )
+        archive, = dest.glob("schfirm-core-*.zip")
+        with zipfile.ZipFile(archive) as z:
+            assert z.read(index) == raw
+        assert (copy / index).read_bytes() == content
+        archives.append(archive.read_bytes())
+    assert archives[0] == archives[1]
+
+
 def test_core_bundle_outside_checkout(tmp_path: Path) -> None:
     """Build the release, install its wheel, then use only the installed commands."""
     uv = os.environ.get("UV") or shutil.which("uv")

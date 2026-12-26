@@ -42,7 +42,9 @@ python -I -B -S skills/schfirm/scripts/audit_project.py snapshot skills/schfirm/
 
 第一条默认只读探测 STM32CubeMX / CubeIDE / CubeCLT / Arm GCC / GNU Make / STM32Cube 固件库与 DB，区分 `not_found`、`installed`、`discoverable`、`executable` 四态及独立能力（加 `--verify-launch` 才执行单次非 GUI CLI 探测）。`FOUND` 不代表程序已实跑、SDK 兼容或探针已连接。中间两条分别预期退出 0 和 1（支持 `--diff` 对比两份 `.ioc`）；完整 CLI 安装后还可用 `schfirm check-resources --from-ioc <copy.ioc> [--baseline-ioc <orig.ioc>]` 核验已登记芯片的引脚/映射/DMA 约束。最后一条 `audit_project.py` 提供只读工程快照（`snapshot`）、CubeMX/构建可移植性预检（`preflight`）、日志解析（`parse-cubemx-log`）、三模式工程比对（`compare-projects`）与构建产物归因（`compare-builds`）。
 
-**打包与安装**　`python -I -B -S tools/build_core.py --skill-only` 生成 `dist/schfirm-skill-0.1.0.zip`，含 16 项独立 Skill 文件（入口、3 个只读脚本、9 份参考页、3 份示例）、许可与校验清单。需要 `schfirm read-netlist`、`schfirm check-resources --from-ioc`、`schfirm doctor` 等完整 CLI 时，再按下面的方式安装。新增功能未计入历史模型复测成绩。
+当前资源规则覆盖 STM32F103C8T6 / CBT6 的 LQFP48 封装，以及 STM32F411CEU6 的 UFQFPN48 封装和已登记外设。遇到表外信号时，资源检查会列出覆盖缺口。具体信号、DMA 和生成前要求见 [IOC 芯片资源规则](skills/schfirm/references/ioc-editing.md#芯片资源规则范围)。
+
+**打包与安装**　[独立 Skill 包](evals/contest/install.md)含 16 项 Skill 文件、许可和校验清单。有 Python 3.11 或更高版本就能运行三个只读脚本。需要 `schfirm doctor`、`schfirm check-resources` 或原生网表查询时，使用同版[核心 ZIP 和安装说明](evals/contest/INSTALL-core.md)。核心 ZIP 还包含 wheel 和公开题材料。新增功能的验证结果单独记录，历史模型成绩沿用各自受测版本。
 
 ## 快速体验
 
@@ -129,7 +131,7 @@ uv run --frozen pytest -ra
 uv run --frozen ruff check --no-cache src tests skills/schfirm/scripts evals/contest/v7-hal/replay.py
 ```
 
-本批 Windows [复测记录](ACCEPTANCE.md#公开复测)中，纳入 V01–V06 离线闭环与目标 F 三芯迁移回归后，本机完整依赖下默认 `pytest -ra` 与 `--require-full` 均为 `216 passed, 7 deselected`（7 项真实 CubeMX E2E 用例默认不选中），显式运行 `--run-cubemx-e2e --require-full tests/integration/test_cubemx_balance_car_e2e.py` 为 `7 passed`（未解释的 `CodeEngine:255` 日志保留 `CONDITIONAL_PASS`）。历史只装 Python 工具环境（127/9）、宿主 C 环境（130/6）、早期全依赖基线（136/136）与 V01–V06 初版（187/7）记录均保留于验收表对照；请按实际环境核对每项跳过或未选中原因。
+本轮发布验收区分三层证据。公开副本覆盖只读查询、离线回放和工具缺失时的降级。获准使用的平衡车隔离副本覆盖了不同环节。C01–C05、C10 和 C11 完成生成、编译与产物核验。C09 核对旧版生成兼容性。C12 复验编译缺陷归因和失步拦截。未解释的 `CodeEngine:255` 等日志仍将生成标为 `CONDITIONAL_PASS`。缺匹配旧 DB 或固件的环境会停止生成，可按实际能力核对草稿或构建已有源码。平衡车实板烧录、通信和运行均为 `NOT_RUN`。见[本轮发布验收](ACCEPTANCE.md#p4-t7-发布验收)和[工程补验记录](evals/cubemx-validation/results.md#p3-t5-与-p3-t6-补验)。
 
 要验证完整环境，在具备依赖的干净副本运行以下命令。SDK 不在常规位置时设置 `STM32CUBE_F1_DIR` 指向含 `Drivers` 的目录。严格模式遇到缺依赖返回非零。未选择的用例不计通过，验全套时不要加筛选参数。
 

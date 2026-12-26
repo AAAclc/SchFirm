@@ -6,11 +6,18 @@ import hashlib
 import json
 import os
 import re
+import runpy
 import shlex
+import struct
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
+
+import pytest
+
+from schfirm.resource_check import evaluate_pre_generation_gate
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS_DIR = REPO_ROOT / "skills" / "schfirm" / "scripts"
@@ -133,6 +140,8 @@ def test_c06_single_defect_conflicts_and_blocked_halt_generation(tmp_path: Path)
     base = tmp_path / "base.ioc"
     base.write_text(_BASE_F103_IOC, encoding="utf-8")
 
+    calls: list[str] = []
+
     # Positive control: valid baud rate edit -> zero conflicts, allowed to proceed
     good_baud = tmp_path / "good_baud.ioc"
     good_baud.write_text(
@@ -140,11 +149,9 @@ def test_c06_single_defect_conflicts_and_blocked_halt_generation(tmp_path: Path)
     )
     rc_s, rep_s, _ = _run_py(CHECK_IOC, base, "--diff", good_baud)
     assert rc_s == 0 and rep_s["diff"]["change_count"] == 1
-    rc_r, rep_r, _ = _run_schfirm("check-resources", "--from-ioc", good_baud, "--baseline-ioc", base)
-    assert rc_r == 0 and rep_r["data"]["conflict_count"] == 0
-
     def _gate_allows_generation(cand: Path, use_base: bool = True) -> tuple[bool, set[str], str]:
-        c_rc, c_rep, _ = _run_py(CHECK_IOC, cand)
+        c_args = [base, "--diff", cand] if use_base else [cand]
+        c_rc, c_rep, _ = _run_py(CHECK_IOC, *c_args)
         r_args = ["check-resources", "--from-ioc", cand]
         if use_base:
             r_args.extend(["--baseline-ioc", base])
@@ -154,8 +161,13 @@ def test_c06_single_defect_conflicts_and_blocked_halt_generation(tmp_path: Path)
             for f in r_rep["data"].get("findings", [])
             if f.get("severity") != "advisory"
         }
-        allowed = (c_rc == 0) and (r_rc == 0) and (r_rep["status"] not in ("FAIL", "BLOCKED"))
-        return allowed, codes, r_rep["status"]
+        gate = evaluate_pre_generation_gate(c_rc, c_rep, r_rc, r_rep, require_baseline=use_base)
+        if gate["allowed"]:
+            calls.append(cand.name)
+        return gate["allowed"], codes, r_rep["status"]
+
+    allowed, good_codes, _ = _gate_allows_generation(good_baud)
+    assert allowed and good_codes <= {"missing_boot0_config"}
 
     # 1. Single defect: PA13 SWD reassigned -> protected_pin_reassigned
     c_pa13 = tmp_path / "c_pa13.ioc"
@@ -231,6 +243,14 @@ def test_c06_single_defect_conflicts_and_blocked_halt_generation(tmp_path: Path)
     )
     ok, codes, st = _gate_allows_generation(c_exti)
     assert not ok and st == "FAIL" and "EXTI_LINE_CONFLICT" in codes and "exti_line_conflict" in codes
+    c_independent_exti = tmp_path / "c_independent_exti.ioc"
+    c_independent_exti.write_text(
+        c_exti.read_text(encoding="utf-8").replace("Mcu.Pin8=PB5", "Mcu.Pin8=PB0")
+        .replace("PB5.Signal=GPIO_EXTI5", "PB0.Signal=GPIO_EXTI0"),
+        encoding="utf-8",
+    )
+    ok, codes, _ = _gate_allows_generation(c_independent_exti)
+    assert ok and codes <= {"missing_boot0_config"}
 
     # 7. Unverified MCU (STM32H743VIT6) -> BLOCKED also halts generation!
     c_unk = tmp_path / "c_unk.ioc"
@@ -241,6 +261,7 @@ def test_c06_single_defect_conflicts_and_blocked_halt_generation(tmp_path: Path)
     )
     ok, _, st = _gate_allows_generation(c_unk, use_base=False)
     assert not ok and st == "BLOCKED"
+    assert calls == [good_baud.name, c_legal_mig.name, c_independent_exti.name]
 
 
 def test_c07_and_c08_degradation_and_mixed_environments(tmp_path: Path) -> None:
@@ -256,6 +277,32 @@ def test_c07_and_c08_degradation_and_mixed_environments(tmp_path: Path) -> None:
     assert rep_t1["capabilities"]["build_existing_source"]["status"] == "missing"
     _assert_no_abs_paths(raw_t1, tmp_path)
 
+    # Exercise the actual static operations in the same no-tool environment.
+    proj = tmp_path / "portable"
+    proj.mkdir()
+    original = tmp_path / "ref.ioc"
+    original.write_text(_BASE_F103_IOC, encoding="utf-8")
+    edited = proj / "portable.ioc"
+    edited.write_text(
+        _BASE_F103_IOC.replace("USART3.BaudRate=9600", "USART3.BaudRate=57600"),
+        encoding="utf-8",
+    )
+    before = {p: hashlib.sha256(p.read_bytes()).hexdigest() for p in (original, edited)}
+    no_tools = _isolated_env("")
+    r, diff, _ = _run_py(CHECK_IOC, original, "--diff", edited, env=no_tools, cwd=tmp_path)
+    assert r == 0 and diff["diff"]["change_count"] == 1
+    r, check, _ = _run_py(CHECK_IOC, edited, env=no_tools, cwd=tmp_path)
+    assert r == 0 and check["status"] == "no_structural_issues"
+    env_t1 = tmp_path / "t1.json"
+    env_t1.write_text(raw_t1, encoding="utf-8")
+    _, pf, _ = _run_py(AUDIT_PROJ, "preflight", proj, "--env-json", env_t1, env=no_tools, cwd=tmp_path)
+    assert pf["generation_preflight"]["status"] == "BLOCKED"
+    assert "stm32cubemx_not_found_in_env" in pf["generation_preflight"]["reasons"]
+    assert rep_t1["capabilities"]["artifact_inspect"]["status"] == "missing"
+    assert rep_t1["capabilities"]["hardware_ops"]["status"] == "missing"
+    assert rep_t1["hardware_enumerated"] is False
+    assert before == {p: hashlib.sha256(p.read_bytes()).hexdigest() for p in before}
+
     # C07b: Mixed (compiler + make executable, NO CubeMX) -> build_existing_source=ready!
     bld_bin = tmp_path / "bld_bin"
     _make_stub_exe(bld_bin, "arm-none-eabi-gcc", "arm-none-eabi-gcc (GNU) 13.3.1")
@@ -266,6 +313,7 @@ def test_c07_and_c08_degradation_and_mixed_environments(tmp_path: Path) -> None:
     assert rc_mix == 0 and rep_mix["capability_tier"] == "mixed"
     assert rep_mix["capabilities"]["cubemx_generate"]["status"] == "missing"
     assert rep_mix["capabilities"]["build_existing_source"]["status"] == "ready"
+    assert rep_mix["tools"]["arm-none-eabi-gcc"]["end_to_end_verified"] is False
 
     # C08a: Fake CubeMX candidate (unlaunched) -> NOT T2
     mx_dir = tmp_path / "mx_stub"
@@ -319,7 +367,22 @@ def test_c07_and_c08_degradation_and_mixed_environments(tmp_path: Path) -> None:
     assert rep_t2["capability_tier"] == "T2"
     assert rep_t2["capabilities"]["cubemx_generate"]["status"] == "ready"
     assert rep_t2["capabilities"]["build_existing_source"]["status"] == "missing"
+    assert rep_t2["tools"]["stm32cubemx"]["end_to_end_verified"] is False
+    assert rep_t2["capabilities"]["artifact_inspect"]["status"] == "missing"
+    assert rep_t2["capabilities"]["hardware_ops"]["status"] == "missing"
+    assert rep_t2["hardware_enumerated"] is False
     _assert_no_abs_paths(raw_t2, tmp_path)
+
+    # A failed launch must stay blocked even when the package and DB are present.
+    bad_mx = _make_stub_exe(mx_dir, "STM32CubeMX-failed", "could not launch", exit_code=1)
+    _, dead, _ = _run_py(
+        CHECK_ENV, "--path-only", "--verify-launch", "--probe-gui", "--cubemx", bad_mx,
+        "--fw-dir", fw_dir, "--target-db", "DB.6.0.150", "--target-fw", "STM32Cube FW_F1 V1.8.6",
+        env=no_tools, cwd=tmp_path,
+    )
+    failed_launch = dead["capabilities"]["cubemx_generate"]
+    assert dead["capability_tier"] == "mixed" and failed_launch["status"] == "blocked"
+    assert any(r.startswith("cubemx_probe_failed:") for r in failed_launch["reasons"])
 
     # C08d: Static manual no-Python instructions exist in Skill docs (not pretending a host run)
     tools_doc = (REPO_ROOT / "skills/schfirm/references/tools.md").read_text(encoding="utf-8")
@@ -358,8 +421,9 @@ def test_c09_legacy_ioc_preflight_and_conditional_pass_propagation(tmp_path: Pat
         encoding="utf-8",
     )
     rc_pf, rep_pf, raw_pf = _run_py(AUDIT_PROJ, "preflight", proj, "--env-json", env_json)
-    assert rc_pf == 0 and rep_pf["status"] == "CONDITIONAL_PASS"
+    assert rc_pf == 2 and rep_pf["generation_preflight"]["status"] == "BLOCKED"
     comp = rep_pf["compatibility"]
+    assert rep_pf["ioc_metadata"]["ask_for_migrate"] is True
     assert comp["version_drift_detected"] is True
     assert comp["migration_dialog_risk"] is True
     assert comp["missing_matching_db"] is True
@@ -369,6 +433,16 @@ def test_c09_legacy_ioc_preflight_and_conditional_pass_propagation(tmp_path: Pat
     _assert_no_abs_paths(raw_pf, tmp_path)
 
     # rc=0 with unexplained [ERROR] -> CONDITIONAL_PASS propagated into compare-projects
+    pre = tmp_path / "legacy_pre"
+    (pre / "Core" / "Src").mkdir(parents=True)
+    (pre / "Drivers").mkdir(parents=True)
+    (pre / "demo.ioc").write_text(
+        _BASE_F103_IOC.replace("USART3.BaudRate=9600", "USART3.BaudRate=57600"), encoding="utf-8"
+    )
+    (pre / "Core" / "Src" / "usart.c").write_text(
+        "/* USER CODE BEGIN 0 */\n/* USER CODE END 0 */\n  huart3.Init.BaudRate = 9600;\n",
+        encoding="utf-8",
+    )
     after = tmp_path / "legacy_after"
     (after / "Core" / "Src").mkdir(parents=True)
     (after / "Drivers").mkdir(parents=True)
@@ -379,14 +453,15 @@ def test_c09_legacy_ioc_preflight_and_conditional_pass_propagation(tmp_path: Pat
         "/* USER CODE BEGIN 0 */\n/* USER CODE END 0 */\n  huart3.Init.BaudRate = 57600;\n",
         encoding="utf-8",
     )
-    _, sn_before, _ = _run_py(AUDIT_PROJ, "snapshot", proj)
+    _, sn_before, _ = _run_py(AUDIT_PROJ, "snapshot", pre)
     _, sn_after, _ = _run_py(AUDIT_PROJ, "snapshot", after)
+    ioc_sha = hashlib.sha256((pre / "demo.ioc").read_bytes()).hexdigest()
     warn_log = tmp_path / "mx_err.log"
     warn_log.write_text(
         "AppUserModelID : STM32CubeMX.6.18.0-RC3\n"
         "Change Database Version : DB.6.0.150\n"
         "[ERROR] CodeEngine:255 - [Ljava.lang.StackTraceElement;@1234\n"
-        "Generated code: <test>\\Core\\Src\\usart.c\n"
+        f"Generated code: {(after / 'Core' / 'Src' / 'usart.c').resolve()}\n"
         "OK\nBye bye\n",
         encoding="utf-8",
     )
@@ -400,10 +475,14 @@ def test_c09_legacy_ioc_preflight_and_conditional_pass_propagation(tmp_path: Pat
         "change",
         "--run-id",
         "c09-warn",
+        "--input-ioc-sha256",
+        ioc_sha,
         "--input-snapshot-sha256",
         sn_before["tree_sha256"],
         "--output-snapshot-sha256",
         sn_after["tree_sha256"],
+        "--project-dir",
+        after,
     )
     assert rc_lg == 0 and rep_lg["status"] == "CONDITIONAL_PASS"
     log_json = tmp_path / "log_report.json"
@@ -412,10 +491,11 @@ def test_c09_legacy_ioc_preflight_and_conditional_pass_propagation(tmp_path: Pat
     exp.write_text(
         json.dumps(
             {
-                "target_files": ["Core/Src/usart.c"],
+                "target_files": ["demo.ioc", "Core/Src/usart.c"],
                 "expected_snippets": {"Core/Src/usart.c": ["huart3.Init.BaudRate = 57600;"]},
                 "forbidden_snippets": {"Core/Src/usart.c": ["huart3.Init.BaudRate = 9600;"]},
                 "allowed_ioc_keys": ["USART3.BaudRate"],
+                "expected_ioc_values": {"USART3.BaudRate": "57600"},
             }
         ),
         encoding="utf-8",
@@ -431,8 +511,30 @@ def test_c09_legacy_ioc_preflight_and_conditional_pass_propagation(tmp_path: Pat
         exp,
         "--log-report",
         log_json,
+        "--pre-gen-dir",
+        pre,
     )
     assert rc_cp == 0 and rep_cp["status"] == "CONDITIONAL_PASS"
+
+    # The same success footer must not turn an explicit fatal error into a pass.
+    fatal = tmp_path / "mx_fatal.log"
+    fatal.write_text(
+        warn_log.read_text(encoding="utf-8").replace("OK\nBye bye", "Failed to generate\nOK\nBye bye"),
+        encoding="utf-8",
+    )
+    fatal_rc, fatal_report, _ = _run_py(
+        AUDIT_PROJ, "parse-cubemx-log", fatal, "--exit-code", "0", "--project-dir", after,
+    )
+    assert fatal_rc == 1 and fatal_report["status"] == "FAIL"
+    assert "fatal_errors_in_log" in fatal_report["failure_reasons"]
+
+    timeout = tmp_path / "mx_dialog_timeout.log"
+    timeout.write_text("Migrate dialog awaiting user input\n", encoding="utf-8")
+    timeout_rc, timeout_report, _ = _run_py(
+        AUDIT_PROJ, "parse-cubemx-log", timeout, "--timed-out", "--project-dir", after,
+    )
+    assert timeout_rc == 2 and timeout_report["status"] == "BLOCKED"
+    assert timeout_report["diagnostics"]["dialog_or_timeout_signals"]
 
 
 def test_c11_chinese_and_space_paths_offline_chain(tmp_path: Path) -> None:
@@ -463,20 +565,39 @@ def test_c11_chinese_and_space_paths_offline_chain(tmp_path: Path) -> None:
     assert rc_sn == 0 and rep_sn["path_flags"] == {"has_non_ascii": True, "has_spaces": True}
     png_rec = next(f for f in rep_sn["files"] if f["path"] == "Lib/Src/icon.png")
     assert png_rec["sha256"] == hashlib.sha256(b"\x89PNG\r\n\x1a\n\x00\x01").hexdigest()
+    ioc = mod_dir / "工程 配置.ioc"
+    ioc_bytes = ioc.read_bytes()
+    assert ioc_bytes.startswith(b"\xef\xbb\xbf") and b"\r\n" in ioc_bytes
+    rec = next(f for f in rep_sn["files"] if f["path"] == ioc.name)
+    assert rec["sha256"] == hashlib.sha256(ioc_bytes).hexdigest()
     _assert_no_abs_paths(raw_sn, tmp_path)
 
     rc_pf, rep_pf, raw_pf = _run_py(AUDIT_PROJ, "preflight", mod_dir)
     assert rc_pf == 0 and rep_pf["path_flags"] == {"has_non_ascii": True, "has_spaces": True}
     _assert_no_abs_paths(raw_pf, tmp_path)
 
+    pre_dir = tmp_path / "中文 路径 测试 00" / "工程 改前 副本"
+    (pre_dir / "Core" / "Src").mkdir(parents=True)
+    (pre_dir / "Lib" / "Src").mkdir(parents=True)
+    (pre_dir / "工程 配置.ioc").write_bytes(
+        _BASE_F103_IOC.replace("USART3.BaudRate=9600", "USART3.BaudRate=57600")
+        .replace("\n", "\r\n")
+        .encode("utf-8")
+    )
+    (pre_dir / "Core" / "Src" / "usart.c").write_bytes(
+        b"/* USER CODE BEGIN 0 */\r\n/* USER CODE END 0 */\r\nhuart3.Init.BaudRate = 9600;\r\n"
+    )
+    (pre_dir / "Lib" / "Src" / "icon.png").write_bytes(b"\x89PNG\r\n\x1a\n\x00\x01")
+
     exp = tmp_path / "c11_exp.json"
     exp.write_text(
         json.dumps(
             {
-                "target_files": ["Core/Src/usart.c"],
+                "target_files": ["工程 配置.ioc", "Core/Src/usart.c"],
                 "expected_snippets": {"Core/Src/usart.c": ["huart3.Init.BaudRate = 57600;"]},
                 "forbidden_snippets": {"Core/Src/usart.c": ["huart3.Init.BaudRate = 9600;"]},
                 "allowed_ioc_keys": ["USART3.BaudRate"],
+                "expected_ioc_values": {"USART3.BaudRate": "57600"},
             }
         ),
         encoding="utf-8",
@@ -485,15 +606,16 @@ def test_c11_chinese_and_space_paths_offline_chain(tmp_path: Path) -> None:
     c11_log.write_text(
         "AppUserModelID : STM32CubeMX.6.15.0\n"
         "Change Database Version : DB.6.0.150\n"
-        "Generated code: <proj>/Core/Src/usart.c\n"
+        f"Generated code: {mod_dir / 'Core' / 'Src' / 'usart.c'}\n"
         "OK\nBye bye\n",
         encoding="utf-8",
     )
-    _, sn_base, _ = _run_py(AUDIT_PROJ, "snapshot", base_dir)
+    _, sn_pre, _ = _run_py(AUDIT_PROJ, "snapshot", pre_dir)
     rc_lg, rep_lg, _ = _run_py(
         AUDIT_PROJ, "parse-cubemx-log", c11_log, "--exit-code", "0",
         "--mode", "change", "--run-id", "c11-run-1",
-        "--input-snapshot-sha256", sn_base["tree_sha256"],
+        "--input-ioc-sha256", hashlib.sha256((pre_dir / "工程 配置.ioc").read_bytes()).hexdigest(),
+        "--input-snapshot-sha256", sn_pre["tree_sha256"],
         "--output-snapshot-sha256", rep_sn["tree_sha256"],
         "--project-dir", mod_dir,
     )
@@ -503,10 +625,43 @@ def test_c11_chinese_and_space_paths_offline_chain(tmp_path: Path) -> None:
 
     rc_cp, rep_cp, raw_cp = _run_py(
         AUDIT_PROJ, "compare-projects", base_dir, mod_dir,
-        "--mode", "change", "--expect", exp, "--log-report", c11_log_json,
+        "--mode", "change", "--expect", exp, "--log-report", c11_log_json, "--pre-gen-dir", pre_dir,
     )
     assert rc_cp == 0 and rep_cp["status"] == "PASS", rep_cp
     _assert_no_abs_paths(raw_cp, tmp_path)
+
+
+
+def test_c11_elf_reports_use_utf8_on_non_utf8_hosts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Exercise the binutils text boundary without requiring real Arm tools."""
+    path = tmp_path / "中 路径" / "示例.elf"
+    path.parent.mkdir()
+    header = bytearray(52)
+    header[:5] = b"\x7fELF\x01"
+    struct.pack_into("<H", header, 18, 40)
+    path.write_bytes(header)
+    inspect = runpy.run_path(str(AUDIT_PROJ))["_inspect_elf_basic"]
+
+    def fake_binutils(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if cmd[0] == "arm-none-eabi-size":
+            out = f"text data bss dec hex filename\n94 12 34 140 8c {path}\n"
+        else:
+            out = f"{path}: file format elf32-littlearm\n\n08002000 <sample>:\n 8002000: bx lr\n"
+        # Simulate a Windows host codec and use genuine UTF-8 for tool output.
+        codec = kwargs.get("encoding") or "gbk"
+        errors = kwargs.get("errors") or "strict"
+        return subprocess.CompletedProcess(
+            cmd, 0, out.encode("utf-8").decode(codec, errors), b"\xff".decode(codec, errors)
+        )
+
+    monkeypatch.setitem(inspect.__globals__, "shutil", SimpleNamespace(which=lambda tool: tool))
+    monkeypatch.setitem(inspect.__globals__, "subprocess", SimpleNamespace(run=fake_binutils))
+    info = inspect(path, "sample")
+    assert info["sections"] == {"text": 94, "data": 12, "bss": 34}
+    assert any("<sample>" in line for line in info["disasm_lines"])
+    _assert_no_abs_paths("\n".join(info["disasm_lines"]), tmp_path)
 
 
 def test_c12_defect_attribution_and_pseudo_build_guards(tmp_path: Path) -> None:
@@ -558,6 +713,15 @@ def test_c12_defect_attribution_and_pseudo_build_guards(tmp_path: Path) -> None:
     assert r3["diagnostics"]["new_warning_count"] == 1
     assert r3["diagnostics"]["new_error_count"] == 1
 
+    # A successful compiler process still fails the no-new-warnings audit.
+    warn_only = tmp_path / "new_warning.log"
+    warn_only.write_text(compile_line + w_pre + w_new, encoding="utf-8")
+    rc_warn, rep_warn, _ = _run_py(
+        AUDIT_PROJ, "compare-builds", l_ref, warn_only, "--build-a", m_ok, "--build-b", m_ok,
+    )
+    assert rc_warn == 1 and rep_warn["failure_reasons"] == ["new_compile_warnings_introduced"]
+    assert rep_warn["diagnostics"]["new_error_count"] == 0
+
     # 4. Incremental no-op ("Nothing to be done") or preexisting stale objects -> FAILS!
     l_noop = tmp_path / "noop.log"
     l_noop.write_text("mingw32-make: Nothing to be done for 'all'.\n", encoding="utf-8")
@@ -595,7 +759,6 @@ def test_c12_defect_attribution_and_pseudo_build_guards(tmp_path: Path) -> None:
 
 def test_r1_p0_05_stop_before_generate() -> None:
     """R1-P0-05：复用真实 E2E 门禁逻辑，用替身生成器验证 BLOCKED/FAIL/缺状态/覆盖缺口时零调用."""
-    from schfirm.resource_check import evaluate_pre_generation_gate
 
     clean_ioc = {"status": "no_structural_issues", "exit_code": 0, "issues": []}
     calls: list[str] = []
@@ -729,6 +892,7 @@ def test_r1_p0_03_three_modes_offline_table(tmp_path: Path) -> None:
     def _mk_log(name: str, mode: str, d_in: Path, d_out: Path) -> Path:
         _, s_in, _ = _run_py(AUDIT_PROJ, "snapshot", d_in)
         _, s_out, _ = _run_py(AUDIT_PROJ, "snapshot", d_out)
+        in_ioc_sha = hashlib.sha256((d_in / "demo.ioc").read_bytes()).hexdigest()
         raw = tmp_path / f"{name}.log"
         raw.write_text(
             f"AppUserModelID : STM32CubeMX.6.15.0 ({name})\n"
@@ -741,6 +905,7 @@ def test_r1_p0_03_three_modes_offline_table(tmp_path: Path) -> None:
         rc, rep, _ = _run_py(
             AUDIT_PROJ, "parse-cubemx-log", raw, "--exit-code", "0",
             "--toolchain", "STM32CubeIDE", "--mode", mode, "--run-id", name,
+            "--input-ioc-sha256", in_ioc_sha,
             "--input-snapshot-sha256", s_in["tree_sha256"],
             "--output-snapshot-sha256", s_out["tree_sha256"],
             "--project-dir", d_out,
@@ -752,21 +917,27 @@ def test_r1_p0_03_three_modes_offline_table(tmp_path: Path) -> None:
 
     ref = _mk(tmp_path / "ref", 9600)
     a_ok = _mk(tmp_path / "a_ok", 9600, add_pcc=True)
+    b_pre = _mk(tmp_path / "b_pre", 9600)
+    (b_pre / "demo.ioc").write_text(
+        (b_pre / "demo.ioc").read_text(encoding="utf-8").replace("USART3.BaudRate=9600", "USART3.BaudRate=57600"),
+        encoding="utf-8",
+    )
     b_ok = _mk(tmp_path / "b_ok", 57600, add_pcc=True)
     rep_ok = _mk(tmp_path / "rep_ok", 57600, add_pcc=True)
 
     l_a = _mk_log("run-a", "control", ref, a_ok)
-    l_b = _mk_log("run-b", "change", a_ok, b_ok)
+    l_b = _mk_log("run-b", "change", b_pre, b_ok)
     l_rep = _mk_log("run-rep", "repeat", b_ok, rep_ok)
 
     exp_b = tmp_path / "exp_b.json"
     exp_b.write_text(
         json.dumps(
             {
-                "target_files": ["Core/Src/usart.c"],
+                "target_files": ["demo.ioc", "Core/Src/usart.c"],
                 "expected_snippets": {"Core/Src/usart.c": ["huart3.Init.BaudRate = 57600;"]},
                 "forbidden_snippets": {"Core/Src/usart.c": ["huart3.Init.BaudRate = 9600;"]},
                 "allowed_ioc_keys": ["USART3.BaudRate"],
+                "expected_ioc_values": {"USART3.BaudRate": "57600"},
             }
         ),
         encoding="utf-8",
@@ -779,8 +950,14 @@ def test_r1_p0_03_three_modes_offline_table(tmp_path: Path) -> None:
     assert _run_py(AUDIT_PROJ, "compare-projects", ref, a_bad_opt, "--mode", "control", "--log-report", l_a_opt)[0] == 1
 
     # 2. change: positive passes; A log masquerading as B fails
-    assert _run_py(AUDIT_PROJ, "compare-projects", a_ok, b_ok, "--mode", "change", "--expect", exp_b, "--log-report", l_b)[0] == 0
-    assert _run_py(AUDIT_PROJ, "compare-projects", a_ok, b_ok, "--mode", "change", "--expect", exp_b, "--log-report", l_a)[0] == 1
+    assert _run_py(
+        AUDIT_PROJ, "compare-projects", a_ok, b_ok, "--mode", "change", "--expect", exp_b,
+        "--log-report", l_b, "--pre-gen-dir", b_pre,
+    )[0] == 0
+    assert _run_py(
+        AUDIT_PROJ, "compare-projects", a_ok, b_ok, "--mode", "change", "--expect", exp_b,
+        "--log-report", l_a, "--pre-gen-dir", b_pre,
+    )[0] == 1
 
     # 3. repeat: independent run passes; reused first-run log & persistent drift fail/block
     rc_r, rep_r, _ = _run_py(
@@ -1107,3 +1284,123 @@ def test_r1_b2_p1_04_extra_paths_and_cli_errors(tmp_path: Path) -> None:
     p_v3 = _run_raw([sys.executable, "-m", "schfirm.cli", "inspect-v3", "//srv_sentinel_02/SENTINEL_FWDUNC_02/missing.esch2"])
     assert p_v3.returncode == 1
     _check(p_v3, "cli_inspect_v3_missing_unc")
+
+
+def test_r14_cli_three_modes_and_redaction_chain(tmp_path: Path) -> None:
+    """R1.4 CLI 全链路串接：三模式正例、状态传递、路径脱敏、输入不变与 D1-D5 命令行退出码核验."""
+    work = tmp_path / "SENTINEL_R14_ROOT" / "中文 链路"
+
+    def _mk(name: str, ioc_baud: int, src_baud: int, *, add_pcc: bool = False) -> Path:
+        root = work / name
+        (root / "Core" / "Src").mkdir(parents=True)
+        (root / "APP" / "Src").mkdir(parents=True)
+        ioc_txt = _BASE_F103_IOC.replace("USART3.BaudRate=9600", f"USART3.BaudRate={ioc_baud}")
+        if add_pcc:
+            ioc_txt += "PCC.Line=STM32F103\n"
+        (root / "demo.ioc").write_text(ioc_txt, encoding="utf-8")
+        (root / "Core" / "Src" / "usart.c").write_text(
+            f"/* USER CODE BEGIN 0 */\n/* USER CODE END 0 */\nhuart3.Init.BaudRate = {src_baud};\n",
+            encoding="utf-8",
+        )
+        (root / "Core" / "Src" / "dma.c").write_text("void MX_DMA_Init(void) {}\n", encoding="utf-8")
+        (root / "APP" / "Src" / "task_main.c").write_text("void main_task_init(void) {}\n", encoding="utf-8")
+        (root / ".cproject").write_text(
+            '<cproject><configuration name="Debug"><option name="Optimization" value="-O0"/></configuration></cproject>\n',
+            encoding="utf-8",
+        )
+        return root
+
+    ref = _mk("ref", 9600, 9600)
+    proj_a = _mk("A", 9600, 9600, add_pcc=True)
+    b_pre = _mk("B_pre", 57600, 9600)
+    proj_b = _mk("B", 57600, 57600, add_pcc=True)
+    b_rep = _mk("B_repeat", 57600, 57600, add_pcc=True)
+
+    # Record pre-command tree digests to prove read-only immutability
+    before_hashes = {
+        d.name: _run_py(AUDIT_PROJ, "snapshot", d)[1]["tree_sha256"]
+        for d in (ref, proj_a, b_pre, proj_b, b_rep)
+    }
+
+    def _parse(name: str, mode: str, d_in: Path, d_out: Path, *, gen_paths: list[str] | None = None, conditional: bool = False) -> Path:
+        _, s_in, _ = _run_py(AUDIT_PROJ, "snapshot", d_in)
+        _, s_out, _ = _run_py(AUDIT_PROJ, "snapshot", d_out)
+        ioc_sha = hashlib.sha256((d_in / "demo.ioc").read_bytes()).hexdigest()
+        gen = gen_paths if gen_paths is not None else [str(d_out / "Core" / "Src" / "usart.c"), str(d_out / "Core" / "Src" / "dma.c")]
+        extra = "2026-12-26 10:00:02,100 [ERROR] CodeEngine:255 - [Ljava.lang.StackTraceElement;@1\n" if conditional else ""
+        lf = tmp_path / f"{name}.log"
+        lf.write_text(
+            f"AppUserModelID : STM32CubeMX.6.15.0 ({name})\n"
+            "Change Database Version : DB.6.0.150\n"
+            + "".join(f"Generated code: {g}\n" for g in gen)
+            + extra
+            + "CubeIdeServices - End Cube IDE services\nOK\nBye bye\n",
+            encoding="utf-8",
+        )
+        rc, rep, raw = _run_py(
+            AUDIT_PROJ, "parse-cubemx-log", lf, "--exit-code", "0",
+            "--toolchain", "STM32CubeIDE", "--mode", mode, "--run-id", name,
+            "--input-ioc-sha256", ioc_sha,
+            "--input-snapshot-sha256", s_in["tree_sha256"],
+            "--output-snapshot-sha256", s_out["tree_sha256"],
+            "--project-dir", d_out,
+        )
+        assert rc == 0
+        assert "SENTINEL_R14_ROOT" not in raw
+        _assert_no_abs_paths(raw, tmp_path)
+        rp = tmp_path / f"{name}.json"
+        rp.write_text(json.dumps(rep), encoding="utf-8")
+        return rp
+
+    exp = tmp_path / "exp_chain.json"
+    exp.write_text(
+        json.dumps(
+            {
+                "target_files": ["demo.ioc", "Core/Src/usart.c"],
+                "allowed_ioc_keys": ["USART3.BaudRate"],
+                "expected_ioc_values": {"USART3.BaudRate": "57600"},
+                "expected_snippets": {"Core/Src/usart.c": ["huart3.Init.BaudRate = 57600;"]},
+                "forbidden_snippets": {"Core/Src/usart.c": ["huart3.Init.BaudRate = 9600;"]},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    log_a = _parse("chain-a", "control", ref, proj_a)
+    log_b = _parse("chain-b", "change", b_pre, proj_b, conditional=True)
+    log_r = _parse("chain-rep", "repeat", proj_b, b_rep)
+
+    # 1. control -> PASS; change (with CodeEngine:255) -> CONDITIONAL_PASS; repeat (prior CONDITIONAL_PASS) -> CONDITIONAL_PASS
+    rc1, rep1, raw1 = _run_py(AUDIT_PROJ, "compare-projects", ref, proj_a, "--mode", "control", "--log-report", log_a)
+    assert rc1 == 0 and rep1["status"] == "PASS"
+    assert "SENTINEL_R14_ROOT" not in raw1
+    _assert_no_abs_paths(raw1, tmp_path)
+
+    rc2, rep2, raw2 = _run_py(
+        AUDIT_PROJ, "compare-projects", proj_a, proj_b, "--mode", "change",
+        "--expect", exp, "--log-report", log_b, "--pre-gen-dir", b_pre,
+    )
+    assert rc2 == 0 and rep2["status"] == "CONDITIONAL_PASS"
+    assert "SENTINEL_R14_ROOT" not in raw2
+    _assert_no_abs_paths(raw2, tmp_path)
+
+    rc3, rep3, raw3 = _run_py(
+        AUDIT_PROJ, "compare-projects", proj_b, b_rep, "--mode", "repeat",
+        "--log-report", log_r, "--prior-log-report", log_b,
+    )
+    assert rc3 == 0 and rep3["status"] == "CONDITIONAL_PASS"
+    assert "SENTINEL_R14_ROOT" not in raw3
+    _assert_no_abs_paths(raw3, tmp_path)
+
+    # 2. Repeat omitting --prior-log-report -> BLOCKED (rc=2) with zero path leaks
+    rc_d5, rep_d5, raw_d5 = _run_py(AUDIT_PROJ, "compare-projects", proj_b, b_rep, "--mode", "repeat", "--log-report", log_r)
+    assert rc_d5 == 2 and rep_d5["status"] == "BLOCKED" and "missing_prior_log_report" in rep_d5["blocked_reasons"]
+    assert "SENTINEL_R14_ROOT" not in raw_d5
+    _assert_no_abs_paths(raw_d5, tmp_path)
+
+    # 3. Verify all 5 input/output project directories remain byte-for-byte immutable
+    after_hashes = {
+        d.name: _run_py(AUDIT_PROJ, "snapshot", d)[1]["tree_sha256"]
+        for d in (ref, proj_a, b_pre, proj_b, b_rep)
+    }
+    assert after_hashes == before_hashes
