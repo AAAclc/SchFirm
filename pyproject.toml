@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "schfirm"
-version = "0.1.0"
+version = "0.1.1"
 description = "图码直通 (SchFirm) —— 以嘉立创EDA原理图为唯一事实来源的嵌入式固件开发与换型迁移 Skill 工具集"
 readme = "README.md"
 requires-python = ">=3.11"

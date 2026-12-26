@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from schfirm.compact import compact_component
-from schfirm.envelope import StageStatus, build_envelope, write_stage_artifact
+from schfirm.envelope import StageStatus, build_envelope, canonical_sha256, write_stage_artifact
 from schfirm.native_sch import (
     compare_netlists,
     read_native_eprj3_project,
@@ -31,6 +31,7 @@ from schfirm.netlist import (
 from schfirm.resource_check import (
     check_mcu_resources_file,
     check_mcu_resources_from_ioc,
+    evaluate_pre_generation_gate,
     redact_obj_paths,
 )
 from schfirm.skills_bridge import (
@@ -1051,17 +1052,62 @@ def cmd_check_resources(args: argparse.Namespace) -> int:
             stage="check_resources",
             tier="hard_fact",
             status=status,
+            upstream_hashes=result.upstream_hashes,
             warnings=warnings,
             data={
                 "source_path": display_src,
                 **result.to_dict(),
+                **({"exit_code": int(status == "FAIL")} if from_ioc else {}),
             },
         )
     )
+    envelope["artifact_sha256"] = canonical_sha256(envelope)
     if args.out:
         write_stage_artifact(Path(args.out), envelope)
     print(json.dumps(envelope, ensure_ascii=False, indent=2))
     return 1 if status == "FAIL" else 0
+
+
+def cmd_gate_ioc(args: argparse.Namespace) -> int:
+    """Verify two local reports against current files without launching a generator."""
+    def unique_fields(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise ValueError("duplicate report field")
+        return obj
+
+    links: dict[str, str] = {}
+    try:
+        structure = json.loads(Path(args.structure).read_bytes(), object_pairs_hook=unique_fields)
+        resources = json.loads(Path(args.resources).read_bytes(), object_pairs_hook=unique_fields)
+        if not isinstance(structure, dict) or not isinstance(resources, dict):
+            raise TypeError("expected JSON objects")
+        data = resources.get("data")
+        outcome = evaluate_pre_generation_gate(
+            structure.get("exit_code"), structure,
+            data.get("exit_code") if isinstance(data, dict) else None, resources,
+            candidate_path=Path(args.candidate), baseline_path=Path(args.baseline),
+        )
+        links = {"structure": canonical_sha256(structure), "resources": canonical_sha256(resources)}
+    except (OSError, ValueError, TypeError, RecursionError):
+        outcome = {
+            "allowed": False, "decision": "BLOCK", "board_verified": False,
+            "reasons": ["report_unreadable_or_invalid"], "non_blocking_unknowns": [],
+        }
+    status: StageStatus
+    if outcome["allowed"]:
+        status = "CONDITIONAL_PASS" if outcome["non_blocking_unknowns"] else "PASS"
+        code = 0
+    elif outcome["decision"] == "FAIL":
+        status, code = "FAIL", 1
+    else:
+        status, code = "BLOCKED", 2
+    envelope = build_envelope(
+        stage="gate_ioc", tier="hard_fact", status=status, upstream_hashes=links,
+        data={**redact_obj_paths(outcome), "generator_started": False},
+    )
+    print(json.dumps(envelope, ensure_ascii=False, indent=2))
+    return code
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1184,6 +1230,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_res.add_argument("--out", help="可选落盘 JSON 产物路径")
     p_res.set_defaults(func=cmd_check_resources)
+
+    p_gate = sub.add_parser("gate-ioc", help="只读核对两份检查报告与当前 IOC，绝不启动生成器")
+    p_gate.add_argument("baseline", help="原始 IOC 文件")
+    p_gate.add_argument("candidate", help="待生成的 IOC 副本")
+    p_gate.add_argument("--structure", required=True, help="check_ioc.py 原件 --diff 副本 的报告")
+    p_gate.add_argument("--resources", required=True, help="check-resources 带基线的资源报告")
+    p_gate.set_defaults(func=cmd_gate_ioc)
 
     return parser
 

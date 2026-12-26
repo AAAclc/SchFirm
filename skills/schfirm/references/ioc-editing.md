@@ -14,7 +14,8 @@
 6. **运行静态结构与资源检查**：
    - 运行 `python -I -B -S scripts/check_ioc.py <副本.ioc>` 复核计数、重复键、物理脚别名、`DMA↔IP`、`SH.*`、`KeepUserCode`、`IPParameters`、同号 `EXTI` 与绝对路径提示。
    - 有完整 CLI 时运行 `schfirm check-resources --from-ioc <副本.ioc> --baseline-ioc <原.ioc>`，核查精确型号（`Mcu.CPN` → `Mcu.UserName` → `Mcu.Name` 交叉一致性）、复用、历史引脚用途替换及 DMA 错配和争用。未提供 `--baseline-ioc` 时不可宣称已排除历史用途替换。
-   - **硬冲突或与改动相关的必要约束未核实（`BLOCKED`）时，禁止进入代码生成。**
+   - 完整 CLI 0.1.1 起，保存第 5 步带 `--diff` 的输出到 `diff.json`，上条资源命令加 `--out resources.json`。分别核对两次进程退出码与报告字段。紧邻生成前执行 `schfirm gate-ioc <原.ioc> <副本.ioc> --structure diff.json --resources resources.json`。这一步按角色复读两份 IOC 的原始字节并核对报告摘要。必须同时满足退出 0 和 `data.allowed=true`，列出包括 BOOT0 在内的未决事项。有任何输入变化时重跑两项检查，禁止手改摘要。没有完整 CLI 时只能报告实际完成的检查，不能宣称已通过该门禁。
+   - **硬冲突或与改动相关的必要约束未核实（`BLOCKED`）时，禁止进入代码生成。** 摘要用于识别误用的文件，不能证明报告来自可信程序。仅用本次可信工具产生的报告，保持副本独占，检查后再被改动时停止。
 7. **获得相应授权后调用 CubeMX（V03）**：
    - 先运行 `python -I -B -S scripts/audit_project.py preflight <副本目录> [--env-json <env.json>]` 核查本机 CubeMX 实际文件版本与注册版本漂移、匹配 DB、匹配固件库、生成前后钩子（`UAScriptBeforePath`/`UAScriptAfterPath`）与迁移弹窗风险。
    - **版本保守策略**：默认保持原工程 `MxDb.Version` 与 `ProjectManager.FirmwarePackage`，禁止静默升级固件库、自动迁移配置或后台下载。凡涉及升级、迁移或下载，须先列明影响并取得明确二次授权。

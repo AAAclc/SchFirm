@@ -13,6 +13,7 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -939,6 +940,14 @@ def _is_recognized_key(key: str, declared_pin_map: dict[str, Any]) -> bool:
     return False
 
 
+def _seal(report: dict[str, Any]) -> dict[str, Any]:
+    """Keep the standalone script compatible with schfirm.envelope.canonical_sha256."""
+    body = {k: v for k, v in report.items() if k != "artifact_sha256"}
+    payload = json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    report["artifact_sha256"] = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    return report
+
+
 def check_ioc_bytes(raw: bytes, *, filename: str = "") -> dict[str, Any]:
     """Decode raw .ioc bytes (with optional UTF-8 BOM) and run structural checks."""
     safe_name = _safe_filename(filename) if filename else ""
@@ -970,11 +979,13 @@ def check_ioc_bytes(raw: bytes, *, filename: str = "") -> dict[str, Any]:
             ],
         )
 
-    return check_ioc_text(text, filename=safe_name, has_utf8_bom=has_utf8_bom)
+    report = check_ioc_text(text, filename=safe_name, has_utf8_bom=has_utf8_bom)
+    report["upstream_hashes"] = {"candidate_ioc": hashlib.sha256(raw).hexdigest()}
+    return _seal(report)
 
 
-def check_ioc_file(raw_path: str) -> dict[str, Any]:
-    """Read an .ioc file in read-only mode and return a structural check report."""
+def _read_ioc(raw_path: str) -> bytes | dict[str, Any]:
+    """Read once so the digest, validation and diff refer to exactly the same bytes."""
     safe_name = _safe_filename(raw_path)
     if not raw_path or not raw_path.strip():
         return _build_input_error_report(
@@ -1040,7 +1051,14 @@ def check_ioc_file(raw_path: str) -> dict[str, Any]:
             ],
         )
 
-    return check_ioc_bytes(raw, filename=safe_name)
+    return raw
+
+
+def check_ioc_file(raw_path: str) -> dict[str, Any]:
+    raw = _read_ioc(raw_path)
+    if isinstance(raw, dict):
+        return raw
+    return check_ioc_bytes(raw, filename=_safe_filename(raw_path))
 
 
 class _JsonArgumentParser(argparse.ArgumentParser):
@@ -1063,10 +1081,12 @@ class _JsonArgumentParser(argparse.ArgumentParser):
 
 def _load_ioc_entries(raw_path: str) -> tuple[str, ParseResult | None, dict[str, Any] | None]:
     safe_name = _safe_filename(raw_path)
-    report = check_ioc_file(raw_path)
+    raw = _read_ioc(raw_path)
+    if isinstance(raw, dict):
+        return safe_name, None, raw
+    report = check_ioc_bytes(raw, filename=safe_name)
     if report["exit_code"] == EXIT_INPUT_ERROR:
         return safe_name, None, report
-    raw = Path(raw_path).read_bytes()
     has_bom = raw.startswith(b"\xef\xbb\xbf")
     text = (raw[3:] if has_bom else raw).decode("utf-8")
     return safe_name, parse_ioc_text(text, has_utf8_bom=has_bom), report
@@ -1092,6 +1112,10 @@ def diff_ioc_files(base_path: str, target_path: str) -> dict[str, Any]:
     inputs_clean = base_rep["exit_code"] == 0 and target_rep["exit_code"] == 0
 
     result = dict(target_rep)
+    result["upstream_hashes"] = {
+        "baseline_ioc": base_rep["upstream_hashes"]["candidate_ioc"],
+        "candidate_ioc": target_rep["upstream_hashes"]["candidate_ioc"],
+    }
     if not inputs_clean:
         result["status"] = STATUS_CONFLICT
         result["exit_code"] = EXIT_CONFLICT
@@ -1114,7 +1138,7 @@ def diff_ioc_files(base_path: str, target_path: str) -> dict[str, Any]:
             "changed_keys": [],
             "change_count": None,
         }
-        return result
+        return _seal(result)
 
     base_map = {e.key: e.value for e in base_parsed.entries}
     target_map = {e.key: e.value for e in target_parsed.entries}
@@ -1143,7 +1167,7 @@ def diff_ioc_files(base_path: str, target_path: str) -> dict[str, Any]:
         "changed_keys": changed,
         "change_count": len(added) + len(removed) + len(changed),
     }
-    return result
+    return _seal(result)
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -1207,7 +1231,7 @@ def main(argv: list[str] | None = None) -> int:
             return "[path omitted]"
         return value
 
-    print(json.dumps(redact(report), ensure_ascii=True))
+    print(json.dumps(_seal(redact(report)), ensure_ascii=True))
     return int(report["exit_code"])
 
 

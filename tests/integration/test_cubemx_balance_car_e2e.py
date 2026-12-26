@@ -510,7 +510,9 @@ def _assert_pre_generation_gate(
     ci_rc, ci_rep, _ = _run_py(CHECK_IOC, ioc_ref, "--diff", ioc_mod)
     assert ci_rc == 0 and ci_rep["diff"]["change_count"] == expected_changes
     cr_rc, cr_rep = _run_schfirm("check-resources", "--from-ioc", ioc_mod, "--baseline-ioc", ioc_ref)
-    gate = evaluate_pre_generation_gate(ci_rc, ci_rep, cr_rc, cr_rep, require_baseline=True)
+    gate = evaluate_pre_generation_gate(
+        ci_rc, ci_rep, cr_rc, cr_rep, candidate_path=ioc_mod, baseline_path=ioc_ref
+    )
     assert gate["allowed"] is True, f"Pre-generation gate blocked/failed: {gate}"
     return {"ioc_diff": ci_rep, "resource_report": cr_rep, "gate": gate}
 

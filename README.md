@@ -2,7 +2,7 @@
 
 **让 AI 结合嘉立创 EDA 原理图和实际固件，解释接口为什么没反应。**
 
-[独立安装](evals/contest/install.md) · [开发与两次盲修](evals/contest/engineering.md) · [三道公开题](evals/contest/public-cases.md) · [目标验收表](ACCEPTANCE.md) · [Skill 入口](skills/schfirm/SKILL.md) · 开发版 0.1.0 · `#嘉立创EDA AI生态热身赛`
+[独立安装](evals/contest/install.md) · [开发与两次盲修](evals/contest/engineering.md) · [三道公开题](evals/contest/public-cases.md) · [目标验收表](ACCEPTANCE.md) · [Skill 入口](skills/schfirm/SKILL.md) · 0.1.1 · `#嘉立创EDA AI生态热身赛`
 
 > **Dock V2 上电一阵才开始看串口，没有日志就能判断 TX 坏了吗？**
 
@@ -45,6 +45,8 @@ python -I -B -S skills/schfirm/scripts/audit_project.py snapshot skills/schfirm/
 当前资源规则覆盖 STM32F103C8T6 / CBT6 的 LQFP48 封装，以及 STM32F411CEU6 的 UFQFPN48 封装和已登记外设。遇到表外信号时，资源检查会列出覆盖缺口。具体信号、DMA 和生成前要求见 [IOC 芯片资源规则](skills/schfirm/references/ioc-editing.md#芯片资源规则范围)。
 
 **打包与安装**　[独立 Skill 包](evals/contest/install.md)含 16 项 Skill 文件、许可和校验清单。有 Python 3.11 或更高版本就能运行三个只读脚本。需要 `schfirm doctor`、`schfirm check-resources` 或原生网表查询时，使用同版[核心 ZIP 和安装说明](evals/contest/INSTALL-core.md)。核心 ZIP 还包含 wheel 和公开题材料。新增功能的验证结果单独记录，历史模型成绩沿用各自受测版本。
+
+**生成前再读一次文件**　用 [0.1.1 核心包的三步检查](evals/contest/INSTALL-core.md#生成前复核)确认结构和资源报告都对应当前原件与副本。若同名文件被换掉，`schfirm gate-ioc` 会停止放行。只想看 AI 如何改动实际工程，可用源码中的 [F103 串口小工程配置](evals/cubemx-validation/fixtures/uartbench/uartbench.ioc)，将 USART3 从 9600 调为 57600，保留 PB10、PB11 和 SWD。该配置与上面的 USART1 教学片段分开。
 
 ## 快速体验
 

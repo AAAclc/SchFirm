@@ -161,7 +161,10 @@ def test_c06_single_defect_conflicts_and_blocked_halt_generation(tmp_path: Path)
             for f in r_rep["data"].get("findings", [])
             if f.get("severity") != "advisory"
         }
-        gate = evaluate_pre_generation_gate(c_rc, c_rep, r_rc, r_rep, require_baseline=use_base)
+        gate = evaluate_pre_generation_gate(
+            c_rc, c_rep, r_rc, r_rep, require_baseline=use_base,
+            candidate_path=cand, baseline_path=base if use_base else None,
+        )
         if gate["allowed"]:
             calls.append(cand.name)
         return gate["allowed"], codes, r_rep["status"]
@@ -757,16 +760,23 @@ def test_c12_defect_attribution_and_pseudo_build_guards(tmp_path: Path) -> None:
     assert "missing_build_fingerprint_metadata" in r5["bin_comparison"]["hash_incomparable_reasons"]
 
 
-def test_r1_p0_05_stop_before_generate() -> None:
+def test_r1_p0_05_stop_before_generate(tmp_path: Path) -> None:
     """R1-P0-05：复用真实 E2E 门禁逻辑，用替身生成器验证 BLOCKED/FAIL/缺状态/覆盖缺口时零调用."""
 
-    clean_ioc = {"status": "no_structural_issues", "exit_code": 0, "issues": []}
+    base, cand = tmp_path / "ref.ioc", tmp_path / "demo.ioc"
+    base.write_text(_BASE_F103_IOC, encoding="utf-8")
+    cand.write_text(_BASE_F103_IOC.replace("BaudRate=9600", "BaudRate=57600"), encoding="utf-8")
+    ci_rc, clean_ioc, _ = _run_py(CHECK_IOC, base, "--diff", cand)
+    cr_rc, clean_res, _ = _run_schfirm("check-resources", "--from-ioc", cand, "--baseline-ioc", base)
+    assert ci_rc == cr_rc == 0 and clean_ioc["diff"]["change_count"] == 1
     calls: list[str] = []
 
     def _run_with_gate(
         label: str, ioc_rc: int, ioc_rep: dict | None, res_rc: int, res_rep: dict | None
     ) -> dict:
-        gate = evaluate_pre_generation_gate(ioc_rc, ioc_rep, res_rc, res_rep, require_baseline=True)
+        gate = evaluate_pre_generation_gate(
+            ioc_rc, ioc_rep, res_rc, res_rep, candidate_path=cand, baseline_path=base,
+        )
         if gate["allowed"]:
             calls.append(label)
         return gate
@@ -848,23 +858,7 @@ def test_r1_p0_05_stop_before_generate() -> None:
 
     # 5. Legal positive control (only unrelated missing_boot0_config unknown) -> invokes spy ONCE,
     #    lists missing_boot0_config separately, and explicitly keeps board_verified=False.
-    g_ok = _run_with_gate(
-        "legal_control",
-        0,
-        clean_ioc,
-        0,
-        {
-            "status": "CONDITIONAL_PASS",
-            "data": {
-                "verified_profile": True,
-                "conflict_count": 0,
-                "baseline_compared": True,
-                "coverage_gaps": [],
-                "findings": [{"code": "missing_boot0_config", "severity": "unknown"}],
-                "mcu_identity": {"canonical_mcu": "STM32F103C8T6"},
-            },
-        },
-    )
+    g_ok = _run_with_gate("legal_control", ci_rc, clean_ioc, cr_rc, clean_res)
     assert g_ok["allowed"] is True and calls == ["legal_control"]
     assert g_ok["non_blocking_unknowns"] == ["missing_boot0_config"]
     assert g_ok["board_verified"] is False

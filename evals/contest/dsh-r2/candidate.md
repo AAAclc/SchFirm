@@ -18,21 +18,17 @@
 | 公开输入清单 | `3b9c723a1b2ed2b92f20ca49b383c2a2fef9a0dee0e56e9c218f47cea4e3d3e3` |
 | 八文件核心 | `4a51bfa9699285b09da6f9a4add4b917634bf04a434ed6ca8a6c274d4c08f5bb` |
 
-本机 `dist/t09/dsh-r2/` 保存 `schfirm-dsh-r2.bundle`、`schfirm-core-0.1.0.zip` 及各自的 `.sha256`。增量包相对公开基线 `6905b50838a56b4d9e8f476e144a37f0f01d70c8`，已用 Git 校验。复现时在含基线的仓库根目录运行以下命令。自动化测试使用仓库锁文件，安装验证另用新环境。
+当时本机使用相对 `6905b50` 的增量包。该提交现已在公开仓库历史中，可直接从当前仓库根目录读取预登记清单，再用公开 Git 仓库检出受测版本。无需本机的增量包。此处复验的是历史 0.1.0，勿用当前安装包代替。
 
 ```powershell
-$bundle = (Resolve-Path dist/t09/dsh-r2/schfirm-dsh-r2.bundle).Path
 $meta = Get-Content -Raw -Encoding UTF8 evals/contest/dsh-r2/inputs.json | ConvertFrom-Json
-if ((Get-FileHash $bundle).Hash -ne $meta.bundle) { throw "增量摘要不符" }
-git bundle verify $bundle
-if ($LASTEXITCODE) { throw "基线不符" }
 $copy = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
-git clone --no-hardlinks --no-checkout --single-branch . $copy
+git clone --no-checkout https://github.com/AAAclc/SchFirm.git $copy
 if ($LASTEXITCODE) { throw "复制失败" }
-git -C $copy fetch $bundle refs/heads/codex/dsh-r2
-if ($LASTEXITCODE) { throw "读取增量失败" }
 git -C $copy checkout --detach $meta.submission
-if ($LASTEXITCODE) { throw "提交不符" }
+if ($LASTEXITCODE -or (git -C $copy rev-parse HEAD) -ne $meta.submission) { throw "提交不符" }
+if ((git -C $copy rev-parse 'HEAD^{tree}') -ne $meta.tree) { throw "源码树不符" }
+if ((Get-FileHash "$copy/evals/contest/fixtures/inputs.json").Hash -ne $meta.manifest) { throw "输入清单不符" }
 Push-Location $copy
 try {
     uv run --frozen pytest -ra

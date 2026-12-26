@@ -481,41 +481,50 @@ def test_r1_p0_05_identity_baseline_swd(tmp_path: Path, capsys) -> None:
     assert out_stub["data"]["verified_profile"] is False
 
     # 6c. evaluate_pre_generation_gate MUST reject missing fields (conflict_count/coverage_gaps/findings/exit_code/unreliable diff)
+    from schfirm.envelope import canonical_sha256
     from schfirm.resource_check import check_mcu_resources_from_ioc, evaluate_pre_generation_gate
 
-    good_ioc = {"status": "no_structural_issues", "exit_code": 0, "issues": [], "diff": {"reliable": True}}
-    good_res = {
-        "status": "PASS",
-        "data": {
-            "verified_profile": True,
-            "conflict_count": 0,
-            "baseline_compared": True,
-            "coverage_gaps": [],
-            "findings": [],
-            "mcu_identity": {"canonical_mcu": "STM32F103C8T6"},
-        },
+    rc_ok, good_res, _ = _run_cli_from_ioc(
+        tmp_path, capsys, _VALID_F103_IOC, baseline_text=_VALID_F103_IOC
+    )
+    assert rc_ok == 0
+    good_ioc = {
+        "status": "no_structural_issues", "exit_code": 0, "issues": [], "diff": {"reliable": True}
     }
-    assert evaluate_pre_generation_gate(0, good_ioc, 0, good_res)["allowed"] is True
-    for bad_key in ("conflict_count", "coverage_gaps", "findings"):
+
+    def gate(ioc, resource):
+        # Keep the digest valid so each assertion tests the intended missing field.
+        structure = {
+            "schema_version": "1.0", "tool": "check_ioc", "read_only": True,
+            "upstream_hashes": good_res["upstream_hashes"], **ioc,
+        }
+        structure["artifact_sha256"] = canonical_sha256(structure)
+        return evaluate_pre_generation_gate(
+            0, structure, 0, {**resource, "artifact_sha256": canonical_sha256(resource)},
+            baseline_path=tmp_path / "baseline.ioc", candidate_path=tmp_path / "candidate.ioc",
+        )
+
+    assert gate(good_ioc, good_res)["allowed"] is True
+    for bad_key in ("conflict_count", "coverage_gaps", "findings", "exit_code"):
         bad_res = json.loads(json.dumps(good_res))
         del bad_res["data"][bad_key]
-        g_bad = evaluate_pre_generation_gate(0, good_ioc, 0, bad_res)
+        g_bad = gate(good_ioc, bad_res)
         assert g_bad["allowed"] is False, f"Gate allowed missing data.{bad_key}: {g_bad}"
     bad_ioc_unrel = {"status": "no_structural_issues", "exit_code": 0, "issues": [], "diff": {"reliable": False}}
-    assert evaluate_pre_generation_gate(0, bad_ioc_unrel, 0, good_res)["allowed"] is False
-    bad_ioc_no_rc = {"status": "no_structural_issues"}
-    assert evaluate_pre_generation_gate(0, bad_ioc_no_rc, 0, good_res)["allowed"] is False
-    bad_ioc_no_issues = {"status": "no_structural_issues", "exit_code": 0}
-    assert evaluate_pre_generation_gate(0, bad_ioc_no_issues, 0, good_res)["allowed"] is False
+    assert gate(bad_ioc_unrel, good_res)["allowed"] is False
+    bad_ioc_no_rc = {k: v for k, v in good_ioc.items() if k != "exit_code"}
+    assert gate(bad_ioc_no_rc, good_res)["allowed"] is False
+    bad_ioc_no_issues = {k: v for k, v in good_ioc.items() if k != "issues"}
+    assert gate(bad_ioc_no_issues, good_res)["allowed"] is False
     # Tampered conflict inside findings while conflict_count=0 -> MUST FAIL!
     tampered_res = json.loads(json.dumps(good_res))
     tampered_res["data"]["findings"] = [{"code": "pin_conflict", "severity": "conflict"}]
-    g_tamp = evaluate_pre_generation_gate(0, good_ioc, 0, tampered_res)
+    g_tamp = gate(good_ioc, tampered_res)
     assert g_tamp["allowed"] is False and g_tamp["decision"] == "FAIL", g_tamp
     # Missing mcu_identity -> MUST BLOCK!
     no_id_res = json.loads(json.dumps(good_res))
     del no_id_res["data"]["mcu_identity"]
-    assert evaluate_pre_generation_gate(0, good_ioc, 0, no_id_res)["allowed"] is False
+    assert gate(good_ioc, no_id_res)["allowed"] is False
     # NUL byte inside candidate .ioc -> MUST BLOCK!
     nul_ioc_p = tmp_path / "nul_cand.ioc"
     nul_ioc_p.write_bytes(_VALID_F103_IOC.encode("utf-8") + b"#bad\x00\n")

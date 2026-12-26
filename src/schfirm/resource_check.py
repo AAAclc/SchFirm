@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import itertools
 import json
 import re
@@ -19,6 +20,8 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
+
+from schfirm.envelope import canonical_sha256
 
 FindingSeverity = Literal["conflict", "unknown", "advisory"]
 
@@ -259,6 +262,7 @@ class ResourceCheckResult:
     checked_scope: dict[str, Any] = field(default_factory=dict)
     mcu_identity: dict[str, Any] | None = None
     baseline_compared: bool | None = None
+    upstream_hashes: dict[str, str] = field(default_factory=dict)
 
     @property
     def conflict_count(self) -> int:
@@ -1418,8 +1422,9 @@ def _check_ioc_index_consistency(last_map: dict[str, str]) -> list[tuple[str, st
     return issues
 
 
-def _read_ioc_text_strict(path: Path) -> str:
+def _read_ioc_text_strict(path: Path, hashes: dict[str, str], role: str) -> str:
     raw = path.read_bytes()
+    hashes[role] = hashlib.sha256(raw).hexdigest()
     if b"\x00" in raw:
         raise ValueError("contains_nul_byte")
     payload = raw[3:] if raw.startswith(b"\xef\xbb\xbf") else raw
@@ -1432,14 +1437,16 @@ def check_mcu_resources_from_ioc(
     baseline_ioc_path: Path | None = None,
 ) -> ResourceCheckResult:
     """P0-02：直接从 .ioc（及可选基线 .ioc）运行已核验芯片的资源冲突与用途替换检查."""
+    hashes: dict[str, str] = {}
     try:
-        cand_entries = _parse_ioc_entries(_read_ioc_text_strict(ioc_path))
+        cand_entries = _parse_ioc_entries(_read_ioc_text_strict(ioc_path, hashes, "candidate_ioc"))
     except (OSError, UnicodeDecodeError, ValueError) as exc:
         return ResourceCheckResult(
             mcu="<unreadable>",
             verified_profile=False,
             reference_manual=None,
             coverage_gaps=[f"候选 .ioc 无法读取或解码（{type(exc).__name__}）。"],
+            upstream_hashes=hashes,
             mcu_identity={},
             baseline_compared=False,
         )
@@ -1458,6 +1465,7 @@ def check_mcu_resources_from_ioc(
             verified_profile=False,
             reference_manual=None,
             coverage_gaps=id_gaps,
+            upstream_hashes=hashes,
             mcu_identity=identity,
             baseline_compared=False,
         )
@@ -1489,6 +1497,7 @@ def check_mcu_resources_from_ioc(
     }
     res = check_mcu_resources(spec)
     res.mcu_identity = identity
+    res.upstream_hashes = hashes
     res.baseline_compared = False
     ref = profile["reference_manual"]
 
@@ -1625,7 +1634,9 @@ def check_mcu_resources_from_ioc(
         base_valid = True
         base_entries: list[tuple[str, str, int]] = []
         try:
-            base_entries = _parse_ioc_entries(_read_ioc_text_strict(baseline_ioc_path))
+            base_entries = _parse_ioc_entries(
+                _read_ioc_text_strict(baseline_ioc_path, hashes, "baseline_ioc")
+            )
         except (OSError, UnicodeDecodeError, ValueError) as exc:
             base_valid = False
             res.verified_profile = False
@@ -1723,6 +1734,52 @@ def check_mcu_resources_from_ioc(
     return res
 
 
+def _input_binding_errors(
+    structure: dict[str, Any],
+    resources: dict[str, Any],
+    candidate: Path | None,
+    baseline: Path | None,
+    require_baseline: bool,
+) -> list[str]:
+    """Check report integrity and both input roles, including two stale but matching reports."""
+    errors: list[str] = []
+    if (structure.get("tool") != "check_ioc" or structure.get("read_only") is not True
+            or structure.get("schema_version") != "1.0"):
+        errors.append("invalid_structure_source")
+    if (resources.get("stage") != "check_resources" or resources.get("tier") != "hard_fact"
+            or resources.get("schema_version") != "schfirm.v1"):
+        errors.append("invalid_resource_source")
+    sources = {"candidate_ioc": candidate}
+    if require_baseline or baseline is not None:
+        sources["baseline_ioc"] = baseline
+        if not isinstance(structure.get("diff"), dict):
+            errors.append("baseline_diff_missing")
+    for label, report in (("structure", structure), ("resource", resources)):
+        try:
+            valid = report.get("artifact_sha256") == canonical_sha256(report)
+        except (ValueError, TypeError, RecursionError):
+            valid = False
+        if not valid:
+            errors.append(f"{label}_digest_invalid")
+        hashes = report.get("upstream_hashes")
+        if not isinstance(hashes, dict) or hashes.keys() != sources.keys():
+            errors.append(f"{label}_input_roles_invalid")
+    for role, path in sources.items():
+        if path is None:
+            errors.append(f"{role}_path_missing")
+            continue
+        try:
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        except (OSError, ValueError):
+            errors.append(f"{role}_unreadable")
+            continue
+        for label, report in (("structure", structure), ("resource", resources)):
+            hashes = report.get("upstream_hashes")
+            if not isinstance(hashes, dict) or hashes.get(role) != digest:
+                errors.append(f"{label}_{role}_mismatch")
+    return errors
+
+
 def evaluate_pre_generation_gate(
     ioc_rc: int,
     ioc_report: dict[str, Any] | None,
@@ -1730,18 +1787,20 @@ def evaluate_pre_generation_gate(
     res_report: dict[str, Any] | None,
     *,
     require_baseline: bool = True,
+    candidate_path: Path | None = None,
+    baseline_path: Path | None = None,
 ) -> dict[str, Any]:
-    """R1-P0-05 统一生成前门禁：同时校验进程退出码、结构状态、资源状态、身份与基线覆盖."""
+    """Allow only reports for the current IOC bytes. Missing live inputs fail closed."""
     reasons: list[str] = []
     decision = "ALLOW"
 
-    if ioc_rc != 0 or not isinstance(ioc_report, dict):
+    if type(ioc_rc) is not int or ioc_rc != 0 or not isinstance(ioc_report, dict):
         reasons.append(f"ioc_check_failed:rc={ioc_rc}")
         decision = "FAIL"
     elif ioc_report.get("status") != "no_structural_issues":
         reasons.append(f"ioc_status_not_clean:{ioc_report.get('status')}")
         decision = "FAIL"
-    elif ioc_report.get("exit_code") != 0:
+    elif type(ioc_report.get("exit_code")) is not int or ioc_report["exit_code"] != 0:
         reasons.append(f"ioc_exit_code_missing_or_nonzero:{ioc_report.get('exit_code')}")
         decision = "FAIL"
     else:
@@ -1768,7 +1827,7 @@ def evaluate_pre_generation_gate(
 
     res_status = res_report.get("status")
     data = res_report.get("data")
-    if res_rc != 0 or res_status == "FAIL":
+    if type(res_rc) is not int or res_rc != 0 or res_status == "FAIL":
         reasons.append(f"resource_check_failed:rc={res_rc},status={res_status}")
         decision = "FAIL"
     elif res_status == "BLOCKED":
@@ -1786,6 +1845,8 @@ def evaluate_pre_generation_gate(
         if decision != "FAIL":
             decision = "BLOCK"
     else:
+        if type(data.get("exit_code")) is not int or data["exit_code"] != res_rc:
+            reasons.append("resource_exit_code_missing_or_inconsistent")
         cc = data.get("conflict_count")
         if not isinstance(cc, int) or isinstance(cc, bool):
             reasons.append("resource_conflict_count_missing_or_invalid")
@@ -1803,7 +1864,7 @@ def evaluate_pre_generation_gate(
             reasons.append("mcu_identity_missing_or_incomplete")
             if decision != "FAIL":
                 decision = "BLOCK"
-        if require_baseline and data.get("baseline_compared") is not True:
+        if (require_baseline or baseline_path is not None) and data.get("baseline_compared") is not True:
             reasons.append("baseline_not_compared")
             if decision != "FAIL":
                 decision = "BLOCK"
@@ -1845,6 +1906,12 @@ def evaluate_pre_generation_gate(
                     if decision != "FAIL":
                         decision = "BLOCK"
 
+    if isinstance(ioc_report, dict):
+        reasons.extend(_input_binding_errors(
+            ioc_report, res_report, candidate_path, baseline_path, require_baseline
+        ))
+    if reasons and decision == "ALLOW":
+        decision = "BLOCK"
     return {
         "allowed": decision == "ALLOW" and not reasons,
         "decision": decision,

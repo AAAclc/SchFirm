@@ -45,6 +45,24 @@ schfirm check-resources --from-ioc skills/schfirm/examples/f103_minimal_modified
 .\.venv\Scripts\python.exe -I -X utf8 -c "import pathlib, shutil; shutil.copytree('skills/schfirm', pathlib.Path.home()/'.codex/skills/schfirm')"
 ```
 
+## 生成前复核
+
+在已安装本版 CLI 的核心包根目录运行。以下操作只在新建的临时目录保存报告，不启动 CubeMX。结构脚本输出 ASCII 转义的 JSON，门禁支持 PowerShell 重定向生成的 UTF-8 或 UTF-16 文件。
+
+```powershell
+$r = New-Item -Type Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString()))
+$a = "skills/schfirm/examples/f103_minimal_base.ioc"
+$b = "skills/schfirm/examples/f103_minimal_modified.ioc"
+python -I -B -S skills/schfirm/scripts/check_ioc.py $a --diff $b > "$r/diff.json"
+if ($LASTEXITCODE) { throw "结构检查未通过" }
+schfirm check-resources --from-ioc $b --baseline-ioc $a --out "$r/resources.json"
+if ($LASTEXITCODE) { throw "资源检查失败" }
+schfirm gate-ioc $a $b --structure "$r/diff.json" --resources "$r/resources.json"
+if ($LASTEXITCODE) { throw "停止生成，检查原因并重新核对输入" }
+```
+
+预期 `data.decision=ALLOW`、`data.allowed=true`，BOOT0 未知单列，`board_verified` 与 `generator_started` 都为假。将最后一条命令的两个输入交换，保留报告不变，应为 `BLOCK`、退出 2。明确的资源冲突会得到 `FAIL`、退出 1。两项检查和复核要使用同版工具。报告来自可信的本轮运行，若输入或报告有变动必须重跑。原始字节摘要对换行和 BOM 也敏感。实用工程还要按 [IOC 操作步骤](skills/schfirm/references/ioc-editing.md) 查版本、钩子、隔离和授权。
+
 ## 试跑 PUB-1
 
 ```powershell

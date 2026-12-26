@@ -64,6 +64,7 @@ description: 图码直通（SchFirm）嵌入式软硬件协同助手。基于嘉
 - `schfirm doctor --task <schematic|build|debug|all> [--show-paths]` 检查工具四态、能力与配套 Skill（默认脱敏绝对路径）。
 - `schfirm read-netlist <exported.json|.eprj3|.esch2> [--component <位号> | --endpoint <位号.针号> | --net <网名> | --compare <对照网表>] [--pcb-only] [--summary-only]` 支持只读追踪、消歧与逐针比对。查看完整器件或单针时可加 [`--compact`](references/tools.md) 减少截断，保留全部对端。
 - `schfirm check-resources [<allocation.json> | --from-ioc <copy.ioc> [--baseline-ioc <orig.ioc>]]`：按已核验官方手册约束核查整组复用、DMA 固定通道/单条错配、EXTI、SWD 保护、历史引脚用途替换与 `BOOT0` 冲突（未核验芯片或通配/冲突型号返回 `BLOCKED`）。
+- 准备生成时用 `schfirm gate-ioc <原件> <副本> --structure diff.json --resources resources.json` 核对两份报告与当前文件。见 [IOC 操作步骤](references/ioc-editing.md)。检查本身不生成、不编译、不接板。
 - `schfirm inspect-v3 <file.esch2|.epcb2>`：只读归并单个嘉立创 V3 日志文件，核对文档状态与图元计数。
 - `schfirm tools [--category <分类>] [--discover-workspace <目录>] [--include-ports] [--no-fallback]`：按受信清单盘点本机可选配套 Skill，在禁写字节码且零写入前提下优先复用只读扫描脚本，并如实汇总失败与原生回退。
 

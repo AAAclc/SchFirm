@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 
+from schfirm.envelope import build_envelope, canonical_sha256
 from schfirm.resource_check import (
     check_mcu_resources,
     check_mcu_resources_from_ioc,
@@ -126,21 +127,30 @@ def test_f411_ioc_identity_swd_and_dma(tmp_path):
     correct = check_mcu_resources_from_ioc(base, baseline_ioc_path=base)
     assert correct.baseline_compared
     assert not correct.coverage_gaps
-    structure = {"status": "no_structural_issues", "exit_code": 0, "issues": []}
-    assert evaluate_pre_generation_gate(
-        0, structure, 0, {"status": "CONDITIONAL_PASS", "data": correct.to_dict()}
-    )["decision"] == "ALLOW"
+
+    def gate(candidate, result, rc=0):
+        structure = {
+            "schema_version": "1.0", "tool": "check_ioc", "read_only": True,
+            "status": "no_structural_issues", "exit_code": 0, "issues": [],
+            "diff": {"reliable": True}, "upstream_hashes": result.upstream_hashes,
+        }
+        structure["artifact_sha256"] = canonical_sha256(structure)
+        resources = build_envelope(
+            stage="check_resources", tier="hard_fact", status="FAIL" if rc else "CONDITIONAL_PASS",
+            data={**result.to_dict(), "exit_code": rc}, upstream_hashes=result.upstream_hashes,
+        )
+        return evaluate_pre_generation_gate(
+            0, structure, rc, resources, candidate_path=candidate, baseline_path=base
+        )
+
+    assert gate(base, correct)["decision"] == "ALLOW"
     bad = write_ioc(tmp_path, IOC + "Dma.USART1_RX.0.Channel=DMA_CHANNEL_3\n")
     result = check_mcu_resources_from_ioc(bad, baseline_ioc_path=base)
     assert codes(result) == {"dma_mux_channel_mismatch"}
-    assert evaluate_pre_generation_gate(
-        0, structure, 1, {"status": "FAIL", "data": result.to_dict()}
-    )["decision"] == "FAIL"
+    assert gate(bad, result, 1)["decision"] == "FAIL"
     missing_dma = write_ioc(tmp_path, IOC.replace("Dma.USART1_RX.0.Instance=DMA2_Stream2\n", ""))
     incomplete = check_mcu_resources_from_ioc(missing_dma, baseline_ioc_path=base)
-    assert evaluate_pre_generation_gate(
-        0, structure, 0, {"status": "CONDITIONAL_PASS", "data": incomplete.to_dict()}
-    )["decision"] == "BLOCK"
+    assert gate(missing_dma, incomplete)["decision"] == "BLOCK"
     swd = write_ioc(tmp_path, IOC.replace("SYS_JTCK-SWCLK", "GPIO_Output"))
     assert codes(check_mcu_resources_from_ioc(swd)) == {"protected_pin_reassigned"}
 

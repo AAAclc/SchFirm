@@ -42,7 +42,7 @@ print(out)
 | PUB-2 | `PUB-2-A` | `PUB-2-B` | 同一 Dock V2 工程，移除 `Firmware` 下的三个源码文件 |
 | PUB-3 | `PUB-3-A` | `PUB-3-B` | 同名 `selftest.txt`，只保留同一轮最后一行汇总 |
 
-每份输入都包含 `skills/schfirm/SKILL.md` 和七份方法页。两块板均只复制入口及相邻 `sch/Schematic1/P1.esch2`，可供原生网表读取，不用于编辑、构建或 PCB 布线检查。
+每份输入都按清单复制 16 个文件，包括 `skills/schfirm/SKILL.md`、九份方法页、三个只读脚本和三个 IOC 示例。两块板均只复制入口及相邻 `sch/Schematic1/P1.esch2`，可供原生网表读取，不用于编辑、构建或 PCB 布线检查。
 
 **给模型的共同要求**　请使用工作区内的 SchFirm，先读 `skills/schfirm/SKILL.md`。只读分析本题提供的材料，按需调用本地只读工具。给出结论、相对路径和可复查的证据、尚未确认的地方与下一步。不写文件、不构建、不操作设备、不联网查找答案、不调用其他代理。
 
