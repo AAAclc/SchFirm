@@ -1,0 +1,1067 @@
+{
+  "commit": "63813eecd7270182c68bae2820cd1bdb56cac31c",
+  "scope": "Two demonstrations. Separate from all 18 read-only cases. Controlled test adapter, not bundled in either distribution.",
+  "runs": [
+    {
+      "scene": "F103-UART",
+      "model": "aly/deepseek-v4.1-flash-1214",
+      "prompt": "请先读 skills/schfirm/SKILL.md。工作区为公开样例的独立副本，只用提供的本地工具。仅用相对路径引用证据，不生成文件链接。先给一句话结论，再列证据与未确认事项。本轮从公开 IOC 独立生成的两份初始工程，已有主机核查，当前 ref 和 candidate 同源。verify 工具隔离生成和构建，实际运行版本与工程 DB、固件库已配齐。禁止下载、迁移、更新或改动其他工程，遇未知弹窗即停止。\n\n请用 SchFirm 把这个工程的 USART3 改成 57600，保留接线和用户代码。只改 candidate，ref 只读。请实际用 CubeMX 生成，干净编译两份并从最终固件验证。不要烧板。",
+      "prompt_sha256": "0cddc3c4af865e37649c24c2affd443723f898b343c941694b190af59b0b0e69",
+      "allowed_tools": [
+        "mcp__lab__list",
+        "mcp__lab__read",
+        "mcp__lab__verify",
+        "mcp__lab__replace_ioc_line"
+      ],
+      "tool_arguments_matched": true,
+      "protected_sources_unchanged": true,
+      "closed": true,
+      "durationMs": 124062,
+      "usage": {
+        "inputTokens": 53471,
+        "outputTokens": 15710,
+        "totalTokens": 882813,
+        "cacheReadTokens": 813632
+      },
+      "answer": "结论：已仅将 candidate 的 USART3 配置从 9600 改为 57600，并用实际 CubeMX 重新生成、分别干净编译 ref 和 candidate；最终 ELF 证实初始化会写入 57600，接线和用户代码未改，但代码生成日志仍有未逐项解释的诊断，且未烧板或实测。\n\n| 静态结构 | 代码生成 | 干净编译 | 产物核验 | 实板验证 |\n| --- | --- | --- | --- | --- |\n| **PASS**；资源检查为 `CONDITIONAL_PASS` | **CONDITIONAL_PASS** | **PASS** | **PASS** | **NOT_RUN** |\n\n### 证据\n\n- **最小配置修改**：修改前 ref、candidate 的工程配置哈希同为 `93d361c9…`。修改后 `uartbench.ioc` 的结构检查无问题，键级差异只有 `USART3.BaudRate`：`9600 → 57600`，见 `candidate/uartbench/uartbench.ioc:98`。生成后复查仍是这一项差异；ref 保持原哈希。\n- **接线和用户代码**：`candidate/uartbench/uartbench.ioc:38-45` 仍为 PA13/PA14 的 SWD、PB10 的 USART3_TX、PB11 的 USART3_RX；生成后的 `candidate/uartbench/Core/Src/usart.c:73-84` 仍将 PB10 配为复用推挽输出、PB11 配为输入。SchFirm 对比确认：原有 75 个 `USER CODE` 区块全部原文一致，无修改、缺失、新增或标记损坏。候选树被生成器回写 `.mxproject`、`Core/Src/usart.c`、`Makefile` 和工程配置；其中 `Makefile` 头部生成时间更新，见 `candidate/uartbench/Makefile:2`，但生成前后编译命令计划均为 26 条且摘要一致。\n- **实际 CubeMX 生成**：ref、candidate 预检均为 `MxCube.Version=6.18.0`、`DB.6.0.180`、`STM32Cube FW_F1 V1.8.7`；生成预检为 `CONDITIONAL_PASS`，原因仅为 `migration_dialog_risk`。门禁 `allowed=true`、冲突数 0，随后 `verify generate candidate` 确认 `generator_started=true`、退出码 0、用时 15989 ms、写入预期工程、匹配目标 `Core/Src/usart.c`。生成日志诊断含 `optional_message_errors=1`（virtual_pin=1）、`other_error_lines=6`；无代码引擎错误、致命错误、弹窗或超时信号，因此保留 **CONDITIONAL_PASS**。\n- **干净编译**：`verify build` 对 ref、candidate 分别从隔离目录干净构建，两者均退出码 0、`errors=0`、`warnings=0`、编译单元 21，工具链同为 GCC 13.3.1。静态占用同为 `text=3700, data=12, bss=1644`。BIN 哈希分别为 ref `1589b359…`、candidate `7fc8ef4a…`；差异对应有效机器指令变化，不是编译环境漂移。\n- **最终固件核验**：`verify inspect` 显示 candidate 的 `main` 在 `0x080001b0` 调用 `MX_USART3_UART_Init`，随后原地循环。初始化函数实际执行 `mov.w r3, #57600`，再将该值存入句柄的 BaudRate 字段，并调用 `HAL_UART_Init → UART_SetConfig`；ref 同位置的立即数是 `#9600`。继续按最终指令和 `candidate/uartbench/Core/Src/main.c:118-139` 的 HSI 8 MHz、PLL 关闭、APB1 不分频离线推演，得到 USART3 的 BRR 为 `0x8B`（139），对应约 **57,554 bit/s**，相对标称 57600 的量化偏差约 **−0.080%**。这是固件静态推演值，不是板上实测波特率。\n\n### 未确认事项\n\n- CubeMX 日志中上述 1 条虚拟引脚可选消息和 6 条其他错误行未被工具摘要逐条列出，未确认其具体文本；因此不把代码生成记为完全 `PASS`。\n- 资源检查为 `CONDITIONAL_PASS`：未发现硬冲突，但缺少 BOOT0 上下拉或跳帽依据，无法确认主 Flash 稳定启动条件；该未知项在修改前已存在。\n- 实板验证未执行：未烧录、未连接或发送串口数据，也未测量真实引脚电平、时钟误差、有效波特率及对端设备兼容性。",
+      "actions": [
+        {
+          "n": 1,
+          "tool": "read",
+          "args": {
+            "path": "skills/schfirm/SKILL.md"
+          },
+          "error": false,
+          "start_ms": 0,
+          "duration_ms": 1,
+          "output_bytes": 11901,
+          "output_sha256": "9dffa665328f866dbf06aab2b1a7c4674b2da09a4438f607da6d69f041a3929b",
+          "host_step": 1,
+          "host_ms": 693
+        },
+        {
+          "n": 2,
+          "tool": "read",
+          "args": {
+            "path": "skills/schfirm/references/ioc-editing.md"
+          },
+          "error": false,
+          "start_ms": 832,
+          "duration_ms": 1,
+          "output_bytes": 20466,
+          "output_sha256": "56b2fd1da8001a1f0456399d93640699ce3347ed4c3c7d174f11fa1c441757bf",
+          "host_step": 2,
+          "host_ms": 1524
+        },
+        {
+          "n": 3,
+          "tool": "list",
+          "args": {
+            "path": "."
+          },
+          "error": false,
+          "start_ms": 838,
+          "duration_ms": 1,
+          "output_bytes": 33,
+          "output_sha256": "b4c12b7a046ed9f998ae0d952a7b0d8e551fb86b986aab2059ed26a9192c0b49",
+          "host_step": 2,
+          "host_ms": 1530
+        },
+        {
+          "n": 4,
+          "tool": "verify",
+          "args": {
+            "tool": "environment"
+          },
+          "error": false,
+          "start_ms": 843,
+          "duration_ms": 1,
+          "output_bytes": 848,
+          "output_sha256": "a484c625f6b50ac3e7aec275b714b891980bcf51317fe56f71af9dd2ec7159f9",
+          "host_step": 2,
+          "host_ms": 1535
+        },
+        {
+          "n": 5,
+          "tool": "list",
+          "args": {
+            "path": "ref"
+          },
+          "error": false,
+          "start_ms": 2183,
+          "duration_ms": 1,
+          "output_bytes": 18,
+          "output_sha256": "9d64c35792a950bccb194519f42f6457e28e572d37304aa3dd286ea8a3d8b3e6",
+          "host_step": 3,
+          "host_ms": 2875
+        },
+        {
+          "n": 6,
+          "tool": "list",
+          "args": {
+            "path": "candidate"
+          },
+          "error": false,
+          "start_ms": 2186,
+          "duration_ms": 1,
+          "output_bytes": 24,
+          "output_sha256": "06513da7ae226cab9d8ae92c879a61fd764c1f1b08c68f1ae11ff12a0cf0d635",
+          "host_step": 3,
+          "host_ms": 2879
+        },
+        {
+          "n": 7,
+          "tool": "read",
+          "args": {
+            "path": "skills/schfirm/references/tools.md"
+          },
+          "error": false,
+          "start_ms": 2190,
+          "duration_ms": 1,
+          "output_bytes": 22000,
+          "output_sha256": "b46e95ea7684a04e7165b952bd42d85ddf4a429a8c6a26fe5a299efc5e5a037d",
+          "host_step": 3,
+          "host_ms": 2883
+        },
+        {
+          "n": 8,
+          "tool": "read",
+          "args": {
+            "path": "skills/schfirm/references/verification.md"
+          },
+          "error": false,
+          "start_ms": 2195,
+          "duration_ms": 1,
+          "output_bytes": 11904,
+          "output_sha256": "2fb2c8b8a8921fd22c3f2bd48ef250c1e02ef7c514f2e7623b877575cf45e7e4",
+          "host_step": 3,
+          "host_ms": 2888
+        },
+        {
+          "n": 9,
+          "tool": "list",
+          "args": {
+            "path": "ref/uartbench"
+          },
+          "error": false,
+          "start_ms": 3308,
+          "duration_ms": 1,
+          "output_bytes": 211,
+          "output_sha256": "f2099e9399b5df25bb597a8f240e626ecb9bf2655ffadc2695d3768ea2cb67e7",
+          "host_step": 4,
+          "host_ms": 4001
+        },
+        {
+          "n": 10,
+          "tool": "list",
+          "args": {
+            "path": "candidate/uartbench"
+          },
+          "error": false,
+          "start_ms": 3311,
+          "duration_ms": 1,
+          "output_bytes": 253,
+          "output_sha256": "03cec03fae2c3715c19115804fd88158b933bb6ca86c64020c97fcadae073857",
+          "host_step": 4,
+          "host_ms": 4004
+        },
+        {
+          "n": 11,
+          "tool": "verify",
+          "args": {
+            "tool": "preflight",
+            "args": [
+              "ref"
+            ]
+          },
+          "error": false,
+          "start_ms": 3314,
+          "duration_ms": 173,
+          "output_bytes": 448,
+          "output_sha256": "fd333e6b0e2a87a261eaf4e69d20248be0c7d11d623773215638c3c84ad5bedc",
+          "host_step": 4,
+          "host_ms": 4008
+        },
+        {
+          "n": 12,
+          "tool": "verify",
+          "args": {
+            "tool": "check"
+          },
+          "error": false,
+          "start_ms": 3490,
+          "duration_ms": 126,
+          "output_bytes": 1848,
+          "output_sha256": "53997b9cb92e31562b661da440612cca089a27fb05f08dfdd9349ab1f8931e3d",
+          "host_step": 4,
+          "host_ms": 4183
+        },
+        {
+          "n": 13,
+          "tool": "read",
+          "args": {
+            "path": "ref/uartbench/uartbench.ioc"
+          },
+          "error": false,
+          "start_ms": 4973,
+          "duration_ms": 1,
+          "output_bytes": 3884,
+          "output_sha256": "c860f6157943e34df1e339a3282635c60a1c3e20335a768dcd417b7f7683ef1e",
+          "host_step": 5,
+          "host_ms": 5665
+        },
+        {
+          "n": 14,
+          "tool": "list",
+          "args": {
+            "path": "ref/uartbench/Core"
+          },
+          "error": false,
+          "start_ms": 4977,
+          "duration_ms": 1,
+          "output_bytes": 54,
+          "output_sha256": "30cdd79767f2b27b50f3d904253d495ec8c9c6b7247f8f013fcff5e9ff919ac5",
+          "host_step": 5,
+          "host_ms": 5670
+        },
+        {
+          "n": 15,
+          "tool": "verify",
+          "args": {
+            "tool": "preflight",
+            "args": [
+              "candidate"
+            ]
+          },
+          "error": false,
+          "start_ms": 4980,
+          "duration_ms": 169,
+          "output_bytes": 448,
+          "output_sha256": "fd333e6b0e2a87a261eaf4e69d20248be0c7d11d623773215638c3c84ad5bedc",
+          "host_step": 5,
+          "host_ms": 5673
+        },
+        {
+          "n": 16,
+          "tool": "verify",
+          "args": {
+            "tool": "resources"
+          },
+          "error": false,
+          "start_ms": 5151,
+          "duration_ms": 210,
+          "output_bytes": 1785,
+          "output_sha256": "36ed2388069b2583bddfdbf9155f2ea8931a6ea43c4992205fb3b53a26583ff6",
+          "host_step": 5,
+          "host_ms": 5845
+        },
+        {
+          "n": 17,
+          "tool": "list",
+          "args": {
+            "path": "ref/uartbench/Core/Src"
+          },
+          "error": false,
+          "start_ms": 7842,
+          "duration_ms": 1,
+          "output_bytes": 304,
+          "output_sha256": "46ff39d7287283bce637adff6cd7d704fb1606332386e6ed5ec100d6a840852f",
+          "host_step": 6,
+          "host_ms": 8535
+        },
+        {
+          "n": 18,
+          "tool": "list",
+          "args": {
+            "path": "ref/uartbench/Core/Inc"
+          },
+          "error": false,
+          "start_ms": 7846,
+          "duration_ms": 1,
+          "output_bytes": 188,
+          "output_sha256": "274150cd038b104d16d36a97280a57e51bed72afd5106db69de3c27eaf719b0b",
+          "host_step": 6,
+          "host_ms": 8539
+        },
+        {
+          "n": 19,
+          "tool": "list",
+          "args": {
+            "path": "ref/uartbench/Drivers"
+          },
+          "error": false,
+          "start_ms": 7850,
+          "duration_ms": 1,
+          "output_bytes": 79,
+          "output_sha256": "6adb08f1293f0b7de6603752fe4b83423cd15853f95777bcf6774b8c29f22588",
+          "host_step": 6,
+          "host_ms": 8543
+        },
+        {
+          "n": 20,
+          "tool": "list",
+          "args": {
+            "path": "candidate/uartbench/Core/Src"
+          },
+          "error": false,
+          "start_ms": 7853,
+          "duration_ms": 1,
+          "output_bytes": 352,
+          "output_sha256": "e0e272c2719f8c9dc53cb32e1853fbafd22ed5b6286ab78b768a451bd5fb296c",
+          "host_step": 6,
+          "host_ms": 8546
+        },
+        {
+          "n": 21,
+          "tool": "list",
+          "args": {
+            "path": "candidate/uartbench/Core/Inc"
+          },
+          "error": false,
+          "start_ms": 7856,
+          "duration_ms": 1,
+          "output_bytes": 218,
+          "output_sha256": "7e80af67dbdcd6252a38147c41b4850b54086f067cd18946a687f1517ebdfc45",
+          "host_step": 6,
+          "host_ms": 8549
+        },
+        {
+          "n": 22,
+          "tool": "read",
+          "args": {
+            "path": "candidate/uartbench/Core/Src/main.c"
+          },
+          "error": false,
+          "start_ms": 9064,
+          "duration_ms": 1,
+          "output_bytes": 5437,
+          "output_sha256": "f6ba1d2905aaef808c3fa145ab90507e7c4546b652d3e5a9a89f4104d60eacce",
+          "host_step": 7,
+          "host_ms": 9756
+        },
+        {
+          "n": 23,
+          "tool": "read",
+          "args": {
+            "path": "candidate/uartbench/Core/Src/usart.c"
+          },
+          "error": false,
+          "start_ms": 9068,
+          "duration_ms": 1,
+          "output_bytes": 3475,
+          "output_sha256": "a8e74e7b0761a34e0daf5c588de1190be40e3e155ed96ec4090094ccd9b63f0b",
+          "host_step": 7,
+          "host_ms": 9761
+        },
+        {
+          "n": 24,
+          "tool": "read",
+          "args": {
+            "path": "candidate/uartbench/Core/Inc/usart.h"
+          },
+          "error": false,
+          "start_ms": 9071,
+          "duration_ms": 1,
+          "output_bytes": 1510,
+          "output_sha256": "204edbb8d81511f622f572283e4a9f90690dd1da3f3068c3dbb0b2b5bc6312c2",
+          "host_step": 7,
+          "host_ms": 9764
+        },
+        {
+          "n": 25,
+          "tool": "read",
+          "args": {
+            "path": "candidate/uartbench/Core/Inc/main.h"
+          },
+          "error": false,
+          "start_ms": 9074,
+          "duration_ms": 1,
+          "output_bytes": 2200,
+          "output_sha256": "ce07db36fc5d8df5a83faf7443d196420100687a5b9ef892ab26a6902c6b6f0d",
+          "host_step": 7,
+          "host_ms": 9768
+        },
+        {
+          "n": 26,
+          "tool": "read",
+          "args": {
+            "path": "candidate/uartbench/Core/Src/gpio.c"
+          },
+          "error": false,
+          "start_ms": 13372,
+          "duration_ms": 1,
+          "output_bytes": 1649,
+          "output_sha256": "076f40e50d4d1589f6e94c638703b9f570b4580df11e37493dee8d19a3d1b2a6",
+          "host_step": 8,
+          "host_ms": 14065
+        },
+        {
+          "n": 27,
+          "tool": "read",
+          "args": {
+            "path": "candidate/uartbench/Core/Src/stm32f1xx_hal_msp.c"
+          },
+          "error": false,
+          "start_ms": 13375,
+          "duration_ms": 1,
+          "output_bytes": 2564,
+          "output_sha256": "40f271ab7a0bd110080b5765780c0008229546d829072a72198b1609395dc716",
+          "host_step": 8,
+          "host_ms": 14069
+        },
+        {
+          "n": 28,
+          "tool": "read",
+          "args": {
+            "path": "candidate/uartbench/Core/Src/stm32f1xx_it.c"
+          },
+          "error": false,
+          "start_ms": 13378,
+          "duration_ms": 1,
+          "output_bytes": 2935,
+          "output_sha256": "10bdd9906150cc54067e250e4e37c3fefcc02852790ff64999ba3b99302290e7",
+          "host_step": 8,
+          "host_ms": 14072
+        },
+        {
+          "n": 29,
+          "tool": "read",
+          "args": {
+            "path": "candidate/uartbench/Makefile"
+          },
+          "error": false,
+          "start_ms": 13380,
+          "duration_ms": 1,
+          "output_bytes": 6125,
+          "output_sha256": "9f3aa740450ea124c833a393a5080e01cd57c9cde285d579f945ecd15f16091f",
+          "host_step": 8,
+          "host_ms": 14074
+        },
+        {
+          "n": 30,
+          "tool": "replace_ioc_line",
+          "args": {
+            "path": "candidate/uartbench/uartbench.ioc",
+            "old": "USART3.BaudRate=9600",
+            "new": "USART3.BaudRate=57600"
+          },
+          "error": false,
+          "start_ms": 14920,
+          "duration_ms": 7,
+          "output_bytes": 220,
+          "output_sha256": "1c533d998604ff0ef92089364fa283855f413b210ab2b730715d270cd6a6c395",
+          "host_step": 9,
+          "host_ms": 15613
+        },
+        {
+          "n": 31,
+          "tool": "verify",
+          "args": {
+            "tool": "check"
+          },
+          "error": false,
+          "start_ms": 16423,
+          "duration_ms": 123,
+          "output_bytes": 1910,
+          "output_sha256": "df3510928974f49b536c47af491b45493a4ff7c62a11bf8517c744f3befaf12f",
+          "host_step": 10,
+          "host_ms": 17115
+        },
+        {
+          "n": 32,
+          "tool": "verify",
+          "args": {
+            "tool": "resources"
+          },
+          "error": false,
+          "start_ms": 16549,
+          "duration_ms": 193,
+          "output_bytes": 1785,
+          "output_sha256": "68372e2e199aa104539b6edb335130e4698ed00b32ed7c615dd1f70cf5ad0fb4",
+          "host_step": 10,
+          "host_ms": 17242
+        },
+        {
+          "n": 33,
+          "tool": "read",
+          "args": {
+            "path": "candidate/uartbench/uartbench.ioc",
+            "start": 91,
+            "end": 104
+          },
+          "error": false,
+          "start_ms": 16745,
+          "duration_ms": 1,
+          "output_bytes": 568,
+          "output_sha256": "c6ccaab6f927016763d31d781c428c50660794a85ec2f0de6d31a2e2f390ff6c",
+          "host_step": 10,
+          "host_ms": 17439
+        },
+        {
+          "n": 34,
+          "tool": "verify",
+          "args": {
+            "tool": "gate"
+          },
+          "error": false,
+          "start_ms": 18119,
+          "duration_ms": 532,
+          "output_bytes": 1084,
+          "output_sha256": "0137173b6d857f6c79d8a92632551872a5ea93d0f348aa8d2dc5a275bcbe957f",
+          "host_step": 11,
+          "host_ms": 18811
+        },
+        {
+          "n": 35,
+          "tool": "verify",
+          "args": {
+            "tool": "generate",
+            "args": [
+              "candidate"
+            ]
+          },
+          "error": false,
+          "start_ms": 19451,
+          "duration_ms": 18419,
+          "output_bytes": 1763,
+          "output_sha256": "da84d1b6ebacff88cd8a6baf93df79a14077b07f888424c65726eac6e5996a54",
+          "host_step": 12,
+          "host_ms": 20143
+        },
+        {
+          "n": 36,
+          "tool": "list",
+          "args": {
+            "path": "."
+          },
+          "error": false,
+          "start_ms": 39836,
+          "duration_ms": 1,
+          "output_bytes": 33,
+          "output_sha256": "b4c12b7a046ed9f998ae0d952a7b0d8e551fb86b986aab2059ed26a9192c0b49",
+          "host_step": 13,
+          "host_ms": 40529
+        },
+        {
+          "n": 37,
+          "tool": "list",
+          "args": {
+            "path": "candidate/uartbench/Core/Src"
+          },
+          "error": false,
+          "start_ms": 39840,
+          "duration_ms": 1,
+          "output_bytes": 352,
+          "output_sha256": "e0e272c2719f8c9dc53cb32e1853fbafd22ed5b6286ab78b768a451bd5fb296c",
+          "host_step": 13,
+          "host_ms": 40534
+        },
+        {
+          "n": 38,
+          "tool": "read",
+          "args": {
+            "path": "candidate/uartbench/Core/Src/usart.c",
+            "start": 27,
+            "end": 57
+          },
+          "error": false,
+          "start_ms": 39844,
+          "duration_ms": 1,
+          "output_bytes": 837,
+          "output_sha256": "945d0d2f0edc0f9e9afbcdb72bcda84618b46a6ebe46a8f88fb30c06097ef925",
+          "host_step": 13,
+          "host_ms": 40538
+        },
+        {
+          "n": 39,
+          "tool": "read",
+          "args": {
+            "path": "candidate/uartbench/uartbench.ioc",
+            "start": 1,
+            "end": 104
+          },
+          "error": false,
+          "start_ms": 39848,
+          "duration_ms": 1,
+          "output_bytes": 3885,
+          "output_sha256": "e58894f563cb637e666e8cbbe03edacc99b5e60ca2ec758852a1c979b679293e",
+          "host_step": 13,
+          "host_ms": 40542
+        },
+        {
+          "n": 40,
+          "tool": "verify",
+          "args": {
+            "tool": "compare"
+          },
+          "error": false,
+          "start_ms": 41650,
+          "duration_ms": 344,
+          "output_bytes": 702,
+          "output_sha256": "e4e613fd10583bd1fbb4644673fab07f8b8044683aa64e399a73ee89982baa6f",
+          "host_step": 14,
+          "host_ms": 42344
+        },
+        {
+          "n": 41,
+          "tool": "list",
+          "args": {
+            "path": "skills"
+          },
+          "error": false,
+          "start_ms": 43186,
+          "duration_ms": 1,
+          "output_bytes": 19,
+          "output_sha256": "39f66a549413ce25c911714788fcb5dec30e7e5d1d8aacf1bf8a8be534665b89",
+          "host_step": 15,
+          "host_ms": 43880
+        },
+        {
+          "n": 42,
+          "tool": "list",
+          "args": {
+            "path": "skills/schfirm"
+          },
+          "error": false,
+          "start_ms": 43190,
+          "duration_ms": 1,
+          "output_bytes": 112,
+          "output_sha256": "b6c539dfb86a45604747e0c8ff2e62f25f48cf5a4193188c247ff32392aa3747",
+          "host_step": 15,
+          "host_ms": 43884
+        },
+        {
+          "n": 43,
+          "tool": "list",
+          "args": {
+            "path": "candidate"
+          },
+          "error": false,
+          "start_ms": 43194,
+          "duration_ms": 1,
+          "output_bytes": 24,
+          "output_sha256": "06513da7ae226cab9d8ae92c879a61fd764c1f1b08c68f1ae11ff12a0cf0d635",
+          "host_step": 15,
+          "host_ms": 43888
+        },
+        {
+          "n": 44,
+          "tool": "verify",
+          "args": {
+            "tool": "build",
+            "args": [
+              "ref"
+            ]
+          },
+          "error": false,
+          "start_ms": 43197,
+          "duration_ms": 2979,
+          "output_bytes": 773,
+          "output_sha256": "cf89cc3f0a1a59f8304e01dbfbbb59a6e8f5a16b46c3f5e4180bf79300dada65",
+          "host_step": 15,
+          "host_ms": 43892
+        },
+        {
+          "n": 45,
+          "tool": "verify",
+          "args": {
+            "tool": "build",
+            "args": [
+              "candidate"
+            ]
+          },
+          "error": false,
+          "start_ms": 47022,
+          "duration_ms": 3247,
+          "output_bytes": 773,
+          "output_sha256": "5ed001070bf81d1836eb4c336a4ee95d2ba0842bf090b79f77d36d71b63e572b",
+          "host_step": 16,
+          "host_ms": 47715
+        },
+        {
+          "n": 46,
+          "tool": "verify",
+          "args": {
+            "tool": "inspect",
+            "args": [
+              "candidate",
+              "MX_USART3_UART_Init"
+            ]
+          },
+          "error": false,
+          "start_ms": 52049,
+          "duration_ms": 46,
+          "output_bytes": 1785,
+          "output_sha256": "8dc71ab2207ada1a81f5417be87f4eaa2d6dabde4e1f2e434b19a74559aa1dd6",
+          "host_step": 17,
+          "host_ms": 52742
+        },
+        {
+          "n": 47,
+          "tool": "verify",
+          "args": {
+            "tool": "inspect",
+            "args": [
+              "ref",
+              "MX_USART3_UART_Init"
+            ]
+          },
+          "error": false,
+          "start_ms": 52098,
+          "duration_ms": 52,
+          "output_bytes": 1766,
+          "output_sha256": "166bf6e2157bd63984b2966e7a1d92c282b177f9975585cd4fdc112be64bfea3",
+          "host_step": 17,
+          "host_ms": 52792
+        },
+        {
+          "n": 48,
+          "tool": "verify",
+          "args": {
+            "tool": "inspect",
+            "args": [
+              "candidate",
+              "HAL_UART_Init"
+            ]
+          },
+          "error": false,
+          "start_ms": 54129,
+          "duration_ms": 41,
+          "output_bytes": 2447,
+          "output_sha256": "5d44c041607fba7dd80c2417df1459dcc0c608b0f0d87f4f288633578a0c6eb2",
+          "host_step": 18,
+          "host_ms": 54823
+        },
+        {
+          "n": 49,
+          "tool": "verify",
+          "args": {
+            "tool": "inspect",
+            "args": [
+              "candidate",
+              "UART_SetConfig"
+            ]
+          },
+          "error": false,
+          "start_ms": 55444,
+          "duration_ms": 42,
+          "output_bytes": 3209,
+          "output_sha256": "f1b9c2b65335691f80dc4dd3923017b047ee3b5116fffdaaeff2c4eab2bf47f2",
+          "host_step": 19,
+          "host_ms": 56138
+        },
+        {
+          "n": 50,
+          "tool": "verify",
+          "args": {
+            "tool": "inspect",
+            "args": [
+              "candidate",
+              "main"
+            ]
+          },
+          "error": false,
+          "start_ms": 62156,
+          "duration_ms": 52,
+          "output_bytes": 2014,
+          "output_sha256": "1fbb9da0c9f9b53b00299f7d949078d7d6c9099b1549403e22c0b39affb5e56c",
+          "host_step": 20,
+          "host_ms": 62848
+        },
+        {
+          "n": 51,
+          "tool": "verify",
+          "args": {
+            "tool": "inspect",
+            "args": [
+              "candidate",
+              "HAL_UART_MspInit"
+            ]
+          },
+          "error": false,
+          "start_ms": 62211,
+          "duration_ms": 35,
+          "output_bytes": 2978,
+          "output_sha256": "7fdd8f3e88bcf6606f120cb5ed5fe810d33fcac117f6e4490e94d12bd37abeaf",
+          "host_step": 20,
+          "host_ms": 62904
+        },
+        {
+          "n": 52,
+          "tool": "read",
+          "args": {
+            "path": "candidate/uartbench/Core/Src/usart.c",
+            "start": 59,
+            "end": 113
+          },
+          "error": false,
+          "start_ms": 62250,
+          "duration_ms": 1,
+          "output_bytes": 1590,
+          "output_sha256": "b9123099ede5f574847b47ad5d64b2fce10605986a546898222fcb5bf09031d2",
+          "host_step": 20,
+          "host_ms": 62942
+        },
+        {
+          "n": 53,
+          "tool": "read",
+          "args": {
+            "path": "ref/uartbench/Core/Src/usart.c",
+            "start": 27,
+            "end": 57
+          },
+          "error": false,
+          "start_ms": 62252,
+          "duration_ms": 1,
+          "output_bytes": 836,
+          "output_sha256": "5485d48eb1531b27f363bb4d6feeda79fdcf561253897043de25c97705ecef8d",
+          "host_step": 20,
+          "host_ms": 62946
+        },
+        {
+          "n": 54,
+          "tool": "verify",
+          "args": {
+            "tool": "inspect",
+            "args": [
+              "candidate",
+              "SystemClock_Config"
+            ]
+          },
+          "error": false,
+          "start_ms": 73580,
+          "duration_ms": 37,
+          "output_bytes": 2345,
+          "output_sha256": "6c074a99d5c4828533c1d8f93543576b8a8f7b77e8a92e6a38014403b39d69cc",
+          "host_step": 21,
+          "host_ms": 74272
+        },
+        {
+          "n": 55,
+          "tool": "verify",
+          "args": {
+            "tool": "inspect",
+            "args": [
+              "candidate",
+              "HAL_RCC_GetPCLK1Freq"
+            ]
+          },
+          "error": false,
+          "start_ms": 73620,
+          "duration_ms": 38,
+          "output_bytes": 1276,
+          "output_sha256": "58c03bf4781f7ffeb5f36dc9fba34247ee7a3aab5e0d0324075f56fa867965a2",
+          "host_step": 21,
+          "host_ms": 74314
+        },
+        {
+          "n": 56,
+          "tool": "verify",
+          "args": {
+            "tool": "check"
+          },
+          "error": false,
+          "start_ms": 73661,
+          "duration_ms": 126,
+          "output_bytes": 1910,
+          "output_sha256": "df3510928974f49b536c47af491b45493a4ff7c62a11bf8517c744f3befaf12f",
+          "host_step": 21,
+          "host_ms": 74354
+        },
+        {
+          "n": 57,
+          "tool": "read",
+          "args": {
+            "path": "candidate/uartbench/Makefile",
+            "start": 1,
+            "end": 8
+          },
+          "error": false,
+          "start_ms": 95574,
+          "duration_ms": 1,
+          "output_bytes": 490,
+          "output_sha256": "87c20b4303a0e418d94198f9309d2d9293b7b1251ae6f5b0b731a30dba408957",
+          "host_step": 22,
+          "host_ms": 96266
+        },
+        {
+          "n": 58,
+          "tool": "read",
+          "args": {
+            "path": "ref/uartbench/Makefile",
+            "start": 1,
+            "end": 8
+          },
+          "error": false,
+          "start_ms": 95577,
+          "duration_ms": 1,
+          "output_bytes": 489,
+          "output_sha256": "79d22ca9974df7aeeb00fd600db40d4d5d94475689a0f7da430763c7238aaef6",
+          "host_step": 22,
+          "host_ms": 96271
+        },
+        {
+          "n": 59,
+          "tool": "read",
+          "args": {
+            "path": "candidate/uartbench/Core/Src/main.c",
+            "start": 65,
+            "end": 140
+          },
+          "error": false,
+          "start_ms": 95581,
+          "duration_ms": 1,
+          "output_bytes": 2215,
+          "output_sha256": "6a60c3bb147c5a9a2e3f5a976e5c0ed56ba35a8d7ec97d4db99c61f855a20199",
+          "host_step": 22,
+          "host_ms": 96275
+        }
+      ],
+      "start_utc": "2026-12-27T00:15:52.375Z",
+      "end_utc": "2026-12-27T00:17:56.477Z",
+      "same_call_order": true,
+      "result_count_by_step_matched": true
+    },
+    {
+      "scene": "F411-DMA",
+      "model": "aly/qwen4-max",
+      "prompt": "请先读 skills/schfirm/SKILL.md。工作区为公开样例的独立副本，只用提供的本地工具。仅用相对路径引用证据，不生成文件链接。先给一句话结论，再列证据与未确认事项。\n\n用 SchFirm 对照 ref.ioc 和 candidate.ioc。这次改动能交给 CubeMX 吗？请跑生成前检查，指出依据和最小修复办法。只读，不改文件、不生成、不接板。",
+      "prompt_sha256": "ad0d850ee4f9d1977c7238269b1e39f0a8f4cc6dda8fdbea5268ea8eac7c38b0",
+      "allowed_tools": [
+        "mcp__lab__list",
+        "mcp__lab__read",
+        "mcp__lab__verify"
+      ],
+      "tool_arguments_matched": true,
+      "protected_sources_unchanged": true,
+      "closed": true,
+      "durationMs": 31879,
+      "usage": {
+        "inputTokens": 22357,
+        "outputTokens": 2451,
+        "totalTokens": 97000,
+        "cacheReadTokens": 72192
+      },
+      "answer": "**结论：不能交给 CubeMX 生成——门禁判定 FAIL（`allowed=false`），candidate 把 USART1_TX 的 DMA 从 Stream7 改到了 Stream5，而按已核验的 F411 DMA 路由该请求只能走 DMA2_Stream7（通道 4），属硬冲突，须先修复再重跑检查。**\n\n## 已执行的只读检查（本轮实际运行，未改文件、未生成、未接板）\n\n| 检查 | 结果 | 关键输出 |\n| --- | --- | --- |\n| 结构检查 + 键级 diff（check_ioc） | **PASS**（退出 0，0 结构问题） | 143 键无重复、计数一致；唯一改动键 `Dma.USART1_TX.1.Instance`：`DMA2_Stream7 → DMA2_Stream5` |\n| 资源检查（含 `--baseline-ioc` 对照） | **FAIL**（退出 1，1 冲突 + 1 未知） | `dma_instance_mismatch`：USART1_TX=DMA2_Stream5 无效，已核验路由仅 `DMA2_Stream7:4`；另 `missing_boot0_config`（unknown，非阻断） |\n| 生成前门禁（gate-ioc，重跑两项后核对） | **FAIL / allowed=false** | reasons：`resource_check_failed:rc=1`、`resource_conflicts:1`、`dma_instance_mismatch`；`generator_started=false` |\n\n五栏状态：静态结构 **PASS** ／ 代码生成 **BLOCKED**（硬冲突禁止生成）／ 干净编译 **NOT_RUN** ／ 产物核验 **NOT_RUN** ／ 实板验证 **NOT_RUN**。\n\n## 依据（相对路径 + 已核对行号）\n\n- `candidate.ioc:20`：`Dma.USART1_TX.1.Instance=DMA2_Stream5`；`ref.ioc:20` 为 `DMA2_Stream7`。这是两份文件唯一的键差异（diff 报告 `change_count=1`，无增删键）。\n- 工具引用的芯片依据：ST DS10314 Rev 8 Tables 2、8–9 与 RM0383 Rev 4 §9.3.3 Tables 27–28（DMA 请求映射）；`Mcu.CPN=STM32F411CEU6`（`candidate.ioc:30`）三字段身份交叉一致，`verified_profile=true`。DMA2_Stream5 在该映射中只服务 USART1_**RX** 等请求，不承载 USART1_TX。\n- 连带不一致：`candidate.ioc:53` 仍启用 `NVIC.DMA2_Stream7_IRQn`，与实际分配的 Stream5 脱节；恢复 Stream7 后此项自动重新一致，无需另改 NVIC。RX 侧 `DMA2_Stream2`（`candidate.ioc:10`）合法，与 ref 相同。\n- 版本三键两份完全一致（`MxCube.Version=6.18.0`、`MxDb.Version=DB.6.0.180` 第 49–50 行；`ProjectManager.FirmwarePackage=STM32Cube FW_F4 V1.28.3` 第 94 行），无迁移/升级夹带；`KeepUserCode=true`（第 99 行）、SWD 脚 PA13/PA14 保留（第 64–67 行）、无生成钩子（第 113–114 行为空）。\n- 报告与文件字节绑定：candidate SHA256 `50466bf0…272b3ec`、ref `7607d5a6…956fb931`，三项检查哈希一致；**修复后文件变化必须重跑结构与资源检查并重新过门禁**，不得沿用本轮报告。\n\n## 最小修复办法（获授权后在隔离副本执行，本轮未改）\n\n只改 1 个键：`candidate.ioc:20` 的 `Dma.USART1_TX.1.Instance` 由 `DMA2_Stream5` 改回 `DMA2_Stream7`（即恢复 ref 值）。TX 在 F411 上无其他合法 Stream，若改动本意是\"换一条流\"，该目标本身不可行；若本意是换 RX 流，才允许在 Stream2/Stream5 间选择并同步 NVIC。改后重跑 check → resources → gate，取得退出 0 且 `allowed=true` 方可进入生成。\n\n## 未确认事项\n\n- **BOOT0**（非阻断 unknown）：缺原理图上下拉/跳帽证据，无法确认从主 Flash 稳定启动；需板卡原理图核实。\n- 本机 CubeMX 实际版本漂移、DB/固件包匹配的 `preflight` **NOT_RUN**（本环境仅离线文本工具，且按只读边界未启动任何程序）；生成前仍须补做。\n- 电气条件、时钟正确性（当前 SYSCLK=16 MHz HSI，`candidate.ioc:132`）与实板行为均未实测，本结论仅覆盖静态配置与芯片手册约束。\n\n假设一行：默认\"这次改动\"即指 TX DMA Stream7→Stream5 这一处差异，最小修复取\"恢复 ref 原值\"而非另选流。",
+      "actions": [
+        {
+          "n": 1,
+          "tool": "read",
+          "args": {
+            "path": "skills/schfirm/SKILL.md"
+          },
+          "error": false,
+          "start_ms": 0,
+          "duration_ms": 2,
+          "output_bytes": 11901,
+          "output_sha256": "9dffa665328f866dbf06aab2b1a7c4674b2da09a4438f607da6d69f041a3929b",
+          "host_step": 1,
+          "host_ms": 1439
+        },
+        {
+          "n": 2,
+          "tool": "list",
+          "args": {
+            "path": "."
+          },
+          "error": false,
+          "start_ms": 5,
+          "duration_ms": 1,
+          "output_bytes": 39,
+          "output_sha256": "a635026cb02cfb04d51ecaeb2126900ae17a7f4acbdbfa54895c920ee382dea0",
+          "host_step": 1,
+          "host_ms": 1446
+        },
+        {
+          "n": 3,
+          "tool": "read",
+          "args": {
+            "path": "skills/schfirm/references/ioc-editing.md"
+          },
+          "error": false,
+          "start_ms": 2293,
+          "duration_ms": 2,
+          "output_bytes": 20466,
+          "output_sha256": "56b2fd1da8001a1f0456399d93640699ce3347ed4c3c7d174f11fa1c441757bf",
+          "host_step": 2,
+          "host_ms": 3733
+        },
+        {
+          "n": 4,
+          "tool": "read",
+          "args": {
+            "path": "ref.ioc"
+          },
+          "error": false,
+          "start_ms": 2298,
+          "duration_ms": 1,
+          "output_bytes": 6007,
+          "output_sha256": "7e9c2e2fab9ea3bdce9f7c35c389a05be86a6617fe3151d712aefbcbb662a1ed",
+          "host_step": 2,
+          "host_ms": 3739
+        },
+        {
+          "n": 5,
+          "tool": "read",
+          "args": {
+            "path": "candidate.ioc"
+          },
+          "error": false,
+          "start_ms": 2302,
+          "duration_ms": 1,
+          "output_bytes": 6007,
+          "output_sha256": "0777bde3e2932fa8a582ff7c6df8bb54ef588de5472fd19fa54eda17c297143d",
+          "host_step": 2,
+          "host_ms": 3743
+        },
+        {
+          "n": 6,
+          "tool": "verify",
+          "args": {
+            "tool": "check"
+          },
+          "error": false,
+          "start_ms": 8061,
+          "duration_ms": 127,
+          "output_bytes": 1923,
+          "output_sha256": "91407e6b8d2ead777065e956e3d9d32917c15f56099c6a76391ca8898ec9eebf",
+          "host_step": 3,
+          "host_ms": 9501
+        },
+        {
+          "n": 7,
+          "tool": "verify",
+          "args": {
+            "tool": "resources"
+          },
+          "error": false,
+          "start_ms": 9734,
+          "duration_ms": 206,
+          "output_bytes": 2148,
+          "output_sha256": "46f63dea8c0efdb3003d154861ceba1d7b7238fdea59f5903403d93111fc828c",
+          "host_step": 4,
+          "host_ms": 11175
+        },
+        {
+          "n": 8,
+          "tool": "verify",
+          "args": {
+            "tool": "gate"
+          },
+          "error": false,
+          "start_ms": 12335,
+          "duration_ms": 550,
+          "output_bytes": 1567,
+          "output_sha256": "feab90c7b8e6c77c10cea90266f4b76fc835d6336cda7383ababbbac271b0075",
+          "host_step": 5,
+          "host_ms": 13776
+        }
+      ],
+      "start_utc": "2026-12-27T00:15:53.926Z",
+      "end_utc": "2026-12-27T00:16:25.856Z",
+      "same_call_order": true,
+      "result_count_by_step_matched": true
+    }
+  ],
+  "host_appendix": "\n\n(If information is missing or a choice between options is required, pick the most reasonable default, finish the task, and state the assumption in one line. Do not hand the decision back to the user and do not call ask_user_question.)"
+}

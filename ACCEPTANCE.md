@@ -1,28 +1,39 @@
 # 图码直通 SchFirm 目标验收表
 
-开发版 0.1.0 · [P4-T8 发布验收](#p4-t8-发布验收) · [安装与复测](README.md) · `#嘉立创EDA AI生态热身赛`
+[0.1.1 同版复验](evals/contest/v011/README.md) · [演示索引](evals/contest/v011/video.md) · [离线报告](evals/contest/v011/report.html) · [P4-T8 发布验收](#p4-t8-发布验收) · [安装与复测](README.md) · `#嘉立创EDA AI生态热身赛`
 
 早期 T01–T08、R1.3 与目标 F 证据沿用各自受测版本，公开基线见 [6905b50](https://github.com/AAAclc/SchFirm/tree/6905b50838a56b4d9e8f476e144a37f0f01d70c8)。
 
-**待核对的报名信息**　项目拟参加 AI Agent 赛道，方向为嵌入式开发 AI 助手。当前资料未包含报名回执或获批表。正式标题、赛道、CLI 练习、审核通过时间和逐项目标均待核对。下表按[项目设计 A–G](docs/superpowers/specs/2026-12-08-schfirm-design.md)建立，获批原文取得后逐行核对差异。未据此宣称已获批或已正式提交。
+**作品信息**　提交页显示项目名为“图码直通”，赛道为 AI Agent。现有材料未包含平台保存的获批目标全文、练习回执与审核时间。下表按[项目设计 A–G](docs/superpowers/specs/2026-12-08-schfirm-design.md)整理，另将 12 月 8 日的立项文案与[已有证据和差距](evals/contest/v011/goals.md)逐项对照。未据此认定平台已验收。
+
+## 0.1.1 同版验收
+
+受测提交 `63813eecd7270182c68bae2820cd1bdb56cac31c`，2026-12-27。产品、两包和测试输入固定，报告单列。详见[复现方法](evals/contest/v011/README.md)、[两个安装包](evals/contest/install.md)与[影片的实录范围](evals/contest/v011/video.md)。下载 [HTML](evals/contest/v011/report.html) 后可离线展开逐场首答与工具明细。
+
+| 范围 | 本版核对结果 | 尚未证明的部分 |
+| --- | --- | --- |
+| 本地公开回归 | Windows 精简路径 329 通过、11 跳过。可用宿主 C 编译器时 332 通过、8 跳过。构建 Dock ELF 后 333 通过、7 跳过。三次均无失败，真实工程专项各有 7 项默认未选 | 缺非公开输入的 7 项没有运行，公开回归不等于完整依赖验收 |
+| 生成前报告绑定 | [5 项专项](tests/integration/test_ioc_report_binding.py)、11 项公开测试与 18 项 F411 规则合跑 34/34。当前冲突返回 1，混用或全部沿用旧报告返回 2，恢复后重新检查返回 0 | 检查不负责授权生成或烧录。BOOT0 仍为板级未知 |
+| 公开 F103 实操 | AI 实际写候选 IOC 的一个键。两份干净构建各 21 个编译单元、编译器 0 错误 0 警告。75 个用户区原文一致。两份 BIN 仅有两个字节不同，对应已链接的串口三初始化值 | CubeMX 日志仍有诊断，生成有条件通过。已有工程的原样重生成另有两次 Makefile 误报，保留失败。没有上板 |
+| 三家公开题 | [18 场首答](evals/contest/v011/public-runs.json)共 12 通过、2 部分通过、4 失败。267 次工具调用核对一致，未观察到工作区变化。另有两场独立实操，未混入评分 | 每家 4/6，无一家六场全过。旧版成绩不能转记本版 |
 
 ## 项目目标与证据
 
-L1 表示静态检查或构建，L2 表示离线回放或主机测试，L3 表示台架观测，L4 表示整机实测。每行仅证明实际运行的部分。视频尚未发布，时间点暂缺。
+L1 表示静态检查或构建，L2 表示离线回放或主机测试，L3 表示台架观测，L4 表示整机实测。每行仅证明实际运行的部分。时间点指向本地 0.1.1 影片，历史材料只标明影片提及的部分。
 
-| 获批目标对照（均待核） | 版本与复现入口 | 验收预期 | 已有结果和层次 | 缺口 | 视频时间点 |
+| 项目目标（获批全文待核） | 版本与复现入口 | 验收预期 | 已有结果和层次 | 缺口 | 视频时间点 |
 | --- | --- | --- | --- | --- | --- |
-| A · 还原真实连线 | T02 [PUB-1](evals/contest/public-cases.md#pub-1)、[改名对照](tests/integration/test_m1_readonly_packaging.py) | V7 原生与导出逐针一致，换线后定位变化，不凭名字猜连线 | L1 原始 172/172，合成变体 170/172，差异为 J4.4、J6.3 | 未核对实际铜层，未覆盖的图元不得外推 | 待录 |
-| B · 核对 MCU 资源 | T03 [规则测试](tests/unit/test_m2_resource_check.py)、[分配表](evals/m2/dock_v2_resources.json) | 区分冲突、未知与合法配置 | L1 给定 F103 配置冲突 0、未知 0，含冲突反例。原理图筛选得到 34 件、124 条针脚记录 | 限已实现规则和给定分配，未测电气与布线 | 待录 |
-| C · 新板固件 | T06 [启动窗口与外设回放](evals/contest/bench.md)、T05 [新需求与回归](evals/contest/engineering.md)、M2 [构建报告](evals/m2/dock_v2_f103_build_report.md)、T02 [PUB-2](evals/contest/public-cases.md#pub-2) 与 [PUB-3](evals/contest/public-cases.md#pub-3) | 可复建 F103，逐项说明外设执行范围 | L1 默认 BIN 与对照一致，开启可选摘要增加 76 B Flash。L2 同轮启动有 564 字节，后续两轮空闲延时无输出。三档 DMA 共检查 48 对样本 | L3/L4 未执行，不能从静态占用推算实际峰值 | 待录 |
-| D · 故障定位与恢复 | T06 [I²C 恢复与超时](evals/contest/bench.md)、T05 [两次盲修](evals/contest/engineering.md)、M2 [整改复验](evals/m2/remediation_retest_summary.md)、[时序报告](evals/m2/s2_balance_car_timing_report.md) | 用独立证据区分根因，再修复并回归 | L1 补回漏链驱动，L2 修复主机温度偏差，两个独立副本各 5/5 回归通过 | 主机模拟跳时 240 ms 触发超时，未证明实板最坏退出时间。TP3 波形和样本年龄未测 | 待录 |
-| E · 通用 SPL 迁移 | [T07 六组迁移](evals/contest/migration.md)、[GD32 L3a 裸板实测](evals/contest/l3-gd32-bench.md)、[主计划 M4](docs/superpowers/plans/2026-12-08-schfirm-implementation-plan.md) | 三个独立基准分别迁到 CH32V203C8T6 和 GD32F303CCT6 | 六组均完成 L1 构建和 L2 逐帧对比（60 对一致）；**GD32F303CCT6 侧（3/6）已完成 L3a 裸核心板真机硅片实测**：`S3` ISR 实测 WCET `623.7 µs`（`6.24%` / 10 ms）、`S2` 环缓覆盖 `700.3 µs`、`S1` 无 Flash 拒识 `status=1`，三项 `tx_faults=0`、实测栈峰值 `112 B` | CH32V203（3/6）未上板；Dock V2 外置 W25Q64 与 USB-TTL 物理线端波形仍 `NOT_RUN` | 待录 |
-| F · V7 HAL 专项 | [目标 F 三芯迁移与回放](evals/contest/v7-hal-migration.md)、[GD32 L3a 裸板实测](evals/contest/l3-gd32-bench.md)、[measurements.json](evals/contest/v7-hal/measurements.json)、[集成测试](tests/integration/test_v7_hal_migration.py)、M2 [源工程审计](evals/m2/s1_balance_car_audit.md) | 分开验证原版 35/35 重建及 CH32V203C8T6 / GD32F303CCT6 两目标实际行为 | L1 原版 35/35 隔离重建 + 三芯原生 SDK 交叉构建零 STM32 库残留、二次重建逐字节一致；L2 Unicorn 差分回放 `C0–C5a` + 冷启动回归 3/3 匹配、3 反例全拦截；**L3a GD32F303CCT6 裸核心板真机硅片实测通过**（冷启动捕获并修复三芯 GCC 自递归 `memset()` 缺陷、72 MHz HXTAL+PLL 锁相与 502 次 1 kHz 实时中断、`C0–C5a`/Q1 真机逐寄存器匹配、实测硬件 `DWT->CYCCNT` 峰值 `22.90 µs`（`2.30%` / 1 ms）与栈峰值 `128 B`） | 依赖外部授权归档与本地 SDK；L3b 底板外设（MPU6050/OLED/`R3-R4` 上拉/`PA2` 按键/波形）、F103 与 CH32V203 实板及 L4 整车动态运行均 **NOT_RUN**；Q1/Q2/Q3 源缺陷须获授权修复后再上车 | 待录 |
-| G · 独立使用与适应变化 | T04 [独立安装](evals/contest/install.md)、T03 [隔离测试](tests/integration/test_m1_readonly_packaging.py)、[工具记录](evals/session-review/tool-cases.md) | 无插件时可回退，有插件时记录实际调用，保护只读输入 | 已验证仓库外核心安装、同名保护、无配套查图与本机四项只读调用。独立会话完成新需求 | 第三方整包未分发，其他宿主及实板尚待验 | 待录 |
+| A · 还原真实连线 | T02 [PUB-1](evals/contest/public-cases.md#pub-1)、[改名对照](tests/integration/test_m1_readonly_packaging.py) | V7 原生与导出逐针一致，换线后定位变化，不凭名字猜连线 | L1 原始 172/172，合成变体 170/172，差异为 J4.4、J6.3 | 未核对实际铜层，未覆盖的图元不得外推 | 00:49、01:40 |
+| B · 核对 MCU 资源 | T03 [规则测试](tests/unit/test_m2_resource_check.py)、[分配表](evals/m2/dock_v2_resources.json) | 区分冲突、未知与合法配置 | L1 给定 F103 配置冲突 0、未知 0，含冲突反例。原理图筛选得到 34 件、124 条针脚记录 | 限已实现规则和给定分配，未测电气与布线 | 03:53–04:32 |
+| C · 新板固件 | T06 [启动窗口与外设回放](evals/contest/bench.md)、T05 [新需求与回归](evals/contest/engineering.md)、M2 [构建报告](evals/m2/dock_v2_f103_build_report.md)、T02 [PUB-2](evals/contest/public-cases.md#pub-2) 与 [PUB-3](evals/contest/public-cases.md#pub-3) | 可复建 F103，逐项说明外设执行范围 | L1 默认 BIN 与对照一致，开启可选摘要增加 76 B Flash。L2 同轮启动有 564 字节，后续两轮空闲延时无输出。三档 DMA 共检查 48 对样本 | L3/L4 未执行，不能从静态占用推算实际峰值 | 00:38、01:09、02:10 |
+| D · 故障定位与恢复 | T06 [I²C 恢复与超时](evals/contest/bench.md)、T05 [两次盲修](evals/contest/engineering.md)、M2 [整改复验](evals/m2/remediation_retest_summary.md)、[时序报告](evals/m2/s2_balance_car_timing_report.md) | 用独立证据区分根因，再修复并回归 | L1 补回漏链驱动，L2 修复主机温度偏差，两个独立副本各 5/5 回归通过 | 主机模拟跳时 240 ms 触发超时，未证明实板最坏退出时间。TP3 波形和样本年龄未测 | 01:20、04:44 |
+| E · 通用 SPL 迁移 | [T07 六组迁移](evals/contest/migration.md)、[GD32 L3a 裸板实测](evals/contest/l3-gd32-bench.md)、[主计划 M4](docs/superpowers/plans/2026-12-08-schfirm-implementation-plan.md) | 三个独立基准分别迁到 CH32V203C8T6 和 GD32F303CCT6 | 六组均完成 L1 构建和 L2 逐帧对比（60 对一致）；**GD32F303CCT6 侧（3/6）已完成 L3a 裸核心板真机硅片实测**：`S3` ISR 实测 WCET `623.7 µs`（`6.24%` / 10 ms）、`S2` 环缓覆盖 `700.3 µs`、`S1` 无 Flash 拒识 `status=1`，三项 `tx_faults=0`、实测栈峰值 `112 B` | CH32V203（3/6）未上板；Dock V2 外置 W25Q64 与 USB-TTL 物理线端波形仍 `NOT_RUN` | 04:55（历史） |
+| F · V7 HAL 专项 | [目标 F 三芯迁移与回放](evals/contest/v7-hal-migration.md)、[GD32 L3a 裸板实测](evals/contest/l3-gd32-bench.md)、[measurements.json](evals/contest/v7-hal/measurements.json)、[集成测试](tests/integration/test_v7_hal_migration.py)、M2 [源工程审计](evals/m2/s1_balance_car_audit.md) | 分开验证原版 35/35 重建及 CH32V203C8T6 / GD32F303CCT6 两目标实际行为 | L1 原版 35/35 隔离重建 + 三芯原生 SDK 交叉构建零 STM32 库残留、二次重建逐字节一致；L2 Unicorn 差分回放 `C0–C5a` + 冷启动回归 3/3 匹配、3 反例全拦截；**L3a GD32F303CCT6 裸核心板真机硅片实测通过**（冷启动捕获并修复三芯 GCC 自递归 `memset()` 缺陷、72 MHz HXTAL+PLL 锁相与 502 次 1 kHz 实时中断、`C0–C5a`/Q1 真机逐寄存器匹配、实测硬件 `DWT->CYCCNT` 峰值 `22.90 µs`（`2.30%` / 1 ms）与栈峰值 `128 B`） | 依赖外部授权归档与本地 SDK；L3b 底板外设（MPU6050/OLED/`R3-R4` 上拉/`PA2` 按键/波形）、F103 与 CH32V203 实板及 L4 整车动态运行均 **NOT_RUN**；Q1/Q2/Q3 源缺陷须获授权修复后再上车 | 04:55（历史裸板） |
+| G · 独立使用与适应变化 | T04 [独立安装](evals/contest/install.md)、T03 [隔离测试](tests/integration/test_m1_readonly_packaging.py)、[工具记录](evals/session-review/tool-cases.md) | 无插件时可回退，有插件时记录实际调用，保护只读输入 | 已验证仓库外核心安装、同名保护、无配套查图与本机四项只读调用。独立会话完成新需求 | 第三方整包未分发，其他宿主及实板尚待验 | 00:08、05:07 |
 
 ## 公开复测
 
-以下为本地 Windows 复测，Python 3.12.15、uv 0.13.0。公开候选只含基线跟踪文件和本批变更，使用空用户目录、独立虚拟环境，不含私人归档、插件及原有构建目录。[公开输入与预期](evals/contest/public-cases.md)和 [CI 配置](.github/workflows/public-checks.yml)可复核。GitHub 托管的 Windows 与 Linux 任务尚未运行。
+以下为本地 Windows 复测，Python 3.12.15、uv 0.13.0。公开候选只含基线跟踪文件和本批变更，使用空用户目录、独立虚拟环境，不含私人归档、插件及原有构建目录。[公开输入与预期](evals/contest/public-cases.md)和 [CI 配置](.github/workflows/public-checks.yml)可复核。GitHub 托管的 [P4-T8 检查](https://github.com/AAAclc/SchFirm/actions/runs/51975968706)中 Windows 公开测试和 Linux 主机回放均通过。0.1.1 只记录本地运行，未把旧版线上结果转记本版。
 
 | 版本与环境 | 命令或样本 | 实际结果及限制 |
 | --- | --- | --- |

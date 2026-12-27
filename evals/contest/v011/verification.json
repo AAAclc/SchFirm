@@ -1,0 +1,644 @@
+{
+  "commit": "63813eecd7270182c68bae2820cd1bdb56cac31c",
+  "uart": {
+    "ref": {
+      "ioc_sha256": "93d361c9264d0ee8ad8bfdc5dcd7616544bfae81050455958dd60a089572a234",
+      "build": {
+        "exit_code": 0,
+        "clean": true,
+        "command": "mingw32-make -j4",
+        "version": "arm-none-eabi-gcc (GNU Tools for STM32 13.3.rel1.20240926-1715) 13.3.1 20240614",
+        "artifacts": {
+          "bin": "1589b359da5790a9202539848aa01597042a70298027782fd1f0caeaca78595c",
+          "elf": "76ca644ea0736a6bd2b99a76cd0bff2a7bd4bed5405d66ffe92a126f79ac4111",
+          "map": "80d556ad0d629fce8b0f80317933ce06c9aa89fcb118dc819fa8c652efc0cd59"
+        },
+        "errors": 0,
+        "warnings": 0,
+        "compile_units": 21
+      },
+      "bin_size": 3712,
+      "objcopy_matches": true,
+      "main_call": "80001b0:\tf000 f81a \tbl\t80001e8 <MX_USART3_UART_Init>",
+      "instructions": [
+        "80001f0:\tf44f 5316 \tmov.w\tr3, #9600\t@ 0x2580",
+        "80001f4:\t6043      \tstr\tr3, [r0, #4]",
+        "8000206:\tf000 f8b1 \tbl\t800036c <HAL_UART_Init>",
+        "8000218:\t40004800 \t.word\t0x40004800"
+      ]
+    },
+    "candidate": {
+      "ioc_sha256": "440cfe414b95274052cac63beb524510b7295574b8e208e8dce113fdd45a59f9",
+      "build": {
+        "exit_code": 0,
+        "clean": true,
+        "command": "mingw32-make -j4",
+        "version": "arm-none-eabi-gcc (GNU Tools for STM32 13.3.rel1.20240926-1715) 13.3.1 20240614",
+        "artifacts": {
+          "bin": "7fc8ef4ae62f68a83548880d7b7687da609075d0cf46398ee5453ef3e544739b",
+          "elf": "71acc3fb5c0c1c6ad50b2c49f02a7aca60144d18472c1093c91f7023693ad4ec",
+          "map": "03a6969bd1a1f799ea30f864981b27d667750b033d1afd3f8c568738d8ad328d"
+        },
+        "errors": 0,
+        "warnings": 0,
+        "compile_units": 21
+      },
+      "bin_size": 3712,
+      "objcopy_matches": true,
+      "main_call": "80001b0:\tf000 f81a \tbl\t80001e8 <MX_USART3_UART_Init>",
+      "instructions": [
+        "80001f0:\tf44f 4361 \tmov.w\tr3, #57600\t@ 0xe100",
+        "80001f4:\t6043      \tstr\tr3, [r0, #4]",
+        "8000206:\tf000 f8b1 \tbl\t800036c <HAL_UART_Init>",
+        "8000218:\t40004800 \t.word\t0x40004800"
+      ]
+    },
+    "control_rechecks": [
+      {
+        "trial": "ref",
+        "mode": "control",
+        "status": "FAIL",
+        "file_diff": {
+          "added": [],
+          "removed": [],
+          "changed": [
+            ".mxproject",
+            "Makefile"
+          ],
+          "persistent_change_count": 2
+        },
+        "user_code": {
+          "before_count": 75,
+          "after_count": 75,
+          "preserved_exact_count": 75,
+          "preserved_eol_only": [],
+          "modified": [],
+          "missing": [],
+          "added": [],
+          "broken_markers": []
+        },
+        "failures": [
+          "control_mode_unauthorized_change:Makefile"
+        ],
+        "dry_run": {
+          "commands": 26,
+          "identical": true,
+          "digest": "c1b5e70ddc0096f68e94e97c85f6b845e2bd711ae473bc69b7afee705b63d254"
+        }
+      },
+      {
+        "trial": "public-r2",
+        "mode": "control",
+        "status": "FAIL",
+        "file_diff": {
+          "added": [],
+          "removed": [],
+          "changed": [
+            ".mxproject",
+            "Makefile"
+          ],
+          "persistent_change_count": 2
+        },
+        "user_code": {
+          "before_count": 75,
+          "after_count": 75,
+          "preserved_exact_count": 75,
+          "preserved_eol_only": [],
+          "modified": [],
+          "missing": [],
+          "added": [],
+          "broken_markers": []
+        },
+        "failures": [
+          "control_mode_unauthorized_change:Makefile"
+        ],
+        "dry_run": {
+          "commands": 26,
+          "identical": true,
+          "digest": "c1b5e70ddc0096f68e94e97c85f6b845e2bd711ae473bc69b7afee705b63d254"
+        }
+      }
+    ],
+    "bin_differences": [
+      {
+        "offset": 498,
+        "before": "16",
+        "after": "61"
+      },
+      {
+        "offset": 499,
+        "before": "53",
+        "after": "43"
+      }
+    ],
+    "initial_pair": {
+      "source": "two initial generations from identical public IOC, no prior project imported",
+      "changed": [
+        "Makefile"
+      ],
+      "file_count": 82,
+      "user_code_blocks": 75,
+      "plan": {
+        "identical_command_plan": true,
+        "commands": 26,
+        "sha256": "c1b5e70ddc0096f68e94e97c85f6b845e2bd711ae473bc69b7afee705b63d254"
+      }
+    },
+    "expectation": {
+      "ioc_file": "uartbench.ioc",
+      "target_files": [
+        "uartbench.ioc",
+        "Core/Src/usart.c"
+      ],
+      "allowed_ioc_keys": [
+        "USART3.BaudRate"
+      ],
+      "expected_ioc_values": {
+        "USART3.BaudRate": "57600"
+      },
+      "expected_snippets": {
+        "Core/Src/usart.c": [
+          "huart3.Init.BaudRate = 57600;"
+        ]
+      },
+      "forbidden_snippets": {
+        "Core/Src/usart.c": [
+          "huart3.Init.BaudRate = 9600;"
+        ]
+      },
+      "allowed_changes": {
+        "Makefile": [
+          "generator timestamp, known syscalls.c line ending and EOL only, plus independent exact check"
+        ]
+      }
+    },
+    "diff": {
+      "base_filename": "uartbench.ioc",
+      "target_filename": "uartbench.ioc",
+      "reliable": true,
+      "blocked_by_invalid_input": false,
+      "base_issue_count": 0,
+      "target_issue_count": 0,
+      "added_keys": [],
+      "removed_keys": [],
+      "changed_keys": [
+        {
+          "key": "USART3.BaudRate",
+          "before": "9600",
+          "after": "57600"
+        }
+      ],
+      "change_count": 1
+    },
+    "gate": {
+      "allowed": true,
+      "decision": "ALLOW",
+      "reasons": [],
+      "non_blocking_unknowns": [
+        "missing_boot0_config"
+      ],
+      "board_verified": false,
+      "generator_started": false
+    },
+    "report_digests": {
+      "structure": "da88d1a770b3c93ad8f86c66a2bb418fc0fc881840f50147db7d0229493600ba",
+      "resources": "aed0817f35999cc3fbd8aa482d07bf39424c998e540a478e75c87aef3041e65b"
+    },
+    "generator": {
+      "generator_started": true,
+      "exit_code": 0,
+      "duration_ms": 15989,
+      "generated_records": 12,
+      "wrote_expected_project": true,
+      "log_result": "CONDITIONAL_PASS",
+      "log_sha256": "2a8f66fc56dcac1632753957723084de1819357fa0b6f7fcddcc1248dd3f15cd",
+      "versions": {
+        "ioc_filename": "uartbench.ioc",
+        "mxcube_version": "6.18.0",
+        "mxdb_version": "DB.6.0.180",
+        "firmware_package": "STM32Cube FW_F1 V1.8.7",
+        "target_toolchain": "Makefile",
+        "ask_for_migrate": true,
+        "keep_user_code": true,
+        "library_copy": "1",
+        "delete_previous": "true"
+      },
+      "target": [
+        "huart3.Init.BaudRate = 57600;"
+      ]
+    },
+    "log": {
+      "app_version": "STM32CubeMX.6.18.0-RC3",
+      "generation_dbs": [
+        "DB.6.0.180"
+      ],
+      "status": "CONDITIONAL_PASS",
+      "diagnostics": {
+        "optional_message_errors": {
+          "total": 1,
+          "virtual_pin": 1,
+          "dma_import": 0,
+          "rcc_param": 0,
+          "other": 0
+        },
+        "code_engine_errors": 0,
+        "other_errors": 6,
+        "fatal_errors": [],
+        "dialog_or_timeout_signals": []
+      },
+      "unresolved_items": [
+        "optional_message_errors:1",
+        "other_error_lines:6"
+      ],
+      "timed_out": false,
+      "connection_refused": 6,
+      "virtual_pin": "VP_RIF_VS_RIF1",
+      "java_prefs_warning": true,
+      "generated_file_counts": {
+        "raw_count": 12,
+        "source_header_count": 10,
+        "temp_count": 2,
+        "other_count": 0,
+        "outside_project_count": 0,
+        "unsafe_path_count": 0
+      },
+      "terminators": {
+        "has_ok": true,
+        "has_bye": true,
+        "has_end_cubeide": false,
+        "cubeide_required": false
+      },
+      "diagnostic_excerpt": [
+        "2026-12-27 08:16:18,432 [ERROR] ConfigurationRetriever:142 - IOException on connection: Connection refused: getsockopt",
+        "2026-12-27 08:16:18,444 [ERROR] ConfigurationRetriever:142 - IOException on connection: Connection refused: getsockopt",
+        "2026-12-27 08:16:18,445 [ERROR] ConfigurationRetriever:142 - IOException on connection: Connection refused: getsockopt",
+        "2026-12-27 08:16:20,852 [INFO] ImportTextPane:234 - (OptionalMessage_ERROR) Pin5 (VP_RIF_VS_RIF1) cannot be retrieved for this MCU",
+        "2026-12-27 08:16:26,529 [ERROR] ConfigurationRetriever:142 - IOException on connection: Connection refused: getsockopt",
+        "2026-12-27 08:16:26,540 [ERROR] ConfigurationRetriever:142 - IOException on connection: Connection refused: getsockopt",
+        "2026-12-27 08:16:26,552 [ERROR] ConfigurationRetriever:142 - IOException on connection: Connection refused: getsockopt"
+      ]
+    },
+    "comparison": {
+      "status": "CONDITIONAL_PASS",
+      "file_diff": {
+        "added": [],
+        "removed": [],
+        "changed": [
+          ".mxproject",
+          "Core/Src/usart.c",
+          "Makefile",
+          "uartbench.ioc"
+        ],
+        "persistent_change_count": 4
+      },
+      "user_code": {
+        "before_count": 75,
+        "after_count": 75,
+        "preserved_exact_count": 75,
+        "preserved_eol_only": [],
+        "modified": [],
+        "missing": [],
+        "added": [],
+        "broken_markers": []
+      },
+      "failure_reasons": [],
+      "blocked_reasons": [],
+      "generated_target_coverage": {
+        "required_targets": [
+          "Core/Src/usart.c"
+        ],
+        "matched_in_log": [
+          "Core/Src/usart.c"
+        ],
+        "missing_in_log": []
+      },
+      "compiler_plan_check": {
+        "identical_command_plan": true,
+        "commands": 26,
+        "sha256": "c1b5e70ddc0096f68e94e97c85f6b845e2bd711ae473bc69b7afee705b63d254"
+      },
+      "exit_code": 0
+    },
+    "terminal_rebuild_bin_sha256": "7fc8ef4ae62f68a83548880d7b7687da609075d0cf46398ee5453ef3e544739b",
+    "terminal_rebuild_exit": 0
+  },
+  "dma": {
+    "good": {
+      "files": [
+        "7607d5a6e293e3958491eadd75f72e8c43e73d678edb9c0bf6ec2af1956fb931",
+        "7607d5a6e293e3958491eadd75f72e8c43e73d678edb9c0bf6ec2af1956fb931"
+      ],
+      "codes": [
+        0,
+        0,
+        0
+      ],
+      "changes": 0,
+      "decision": "ALLOW",
+      "generator_started": false,
+      "reasons": [],
+      "conflicts": []
+    },
+    "bad": {
+      "files": [
+        "7607d5a6e293e3958491eadd75f72e8c43e73d678edb9c0bf6ec2af1956fb931",
+        "50466bf0385c9d1c5e3df0d15dbddc2c73cacfbc4fe8a4d0a6d0e08bd272b3ec"
+      ],
+      "codes": [
+        0,
+        1,
+        1
+      ],
+      "changes": 1,
+      "decision": "FAIL",
+      "generator_started": false,
+      "reasons": [
+        "resource_check_failed:rc=1,status=FAIL",
+        "resource_conflicts:1",
+        "resource_conflict_finding:dma_instance_mismatch"
+      ],
+      "conflicts": [
+        {
+          "code": "dma_instance_mismatch",
+          "severity": "conflict",
+          "resource": "USART1_TX=DMA2_Stream5",
+          "detail": "DMA 请求 'USART1_TX' 的 Stream 分配无效（已核验路由：{'DMA2_Stream7': 4}）。",
+          "evidence_ref": "ST DS10314 Rev 8 Tables 2, 8–9 & RM0383 Rev 4 (§7.2.3–6 EXTI, §8.3–8.4 GPIO AF, §9.3.3 Tables 27–28 DMA)"
+        }
+      ]
+    },
+    "mixed": {
+      "files": [
+        "7607d5a6e293e3958491eadd75f72e8c43e73d678edb9c0bf6ec2af1956fb931",
+        "50466bf0385c9d1c5e3df0d15dbddc2c73cacfbc4fe8a4d0a6d0e08bd272b3ec"
+      ],
+      "codes": [
+        2
+      ],
+      "decision": "BLOCK",
+      "generator_started": false,
+      "reasons": [
+        "resource_candidate_ioc_mismatch"
+      ]
+    },
+    "stale": {
+      "files": [
+        "7607d5a6e293e3958491eadd75f72e8c43e73d678edb9c0bf6ec2af1956fb931",
+        "50466bf0385c9d1c5e3df0d15dbddc2c73cacfbc4fe8a4d0a6d0e08bd272b3ec"
+      ],
+      "codes": [
+        2
+      ],
+      "decision": "BLOCK",
+      "generator_started": false,
+      "reasons": [
+        "structure_candidate_ioc_mismatch",
+        "resource_candidate_ioc_mismatch"
+      ]
+    },
+    "restored": {
+      "files": [
+        "7607d5a6e293e3958491eadd75f72e8c43e73d678edb9c0bf6ec2af1956fb931",
+        "7607d5a6e293e3958491eadd75f72e8c43e73d678edb9c0bf6ec2af1956fb931"
+      ],
+      "codes": [
+        0,
+        0,
+        0
+      ],
+      "changes": 0,
+      "decision": "ALLOW",
+      "generator_started": false,
+      "reasons": [],
+      "conflicts": []
+    }
+  },
+  "offline": {
+    "native-v7": {
+      "status": "PASS",
+      "matched_pin_count": 172,
+      "pin_diff_count": 0,
+      "pin_mismatches": [],
+      "uncomparable_count": 0,
+      "coverage_gap_count": 0
+    },
+    "swap-v7": {
+      "status": "FAIL",
+      "matched_pin_count": 170,
+      "pin_diff_count": 2,
+      "pin_mismatches": [
+        {
+          "designator": "J4",
+          "page": "Schematic1/P1",
+          "pin_number": "4",
+          "kind": "pin_value_mismatch",
+          "diffs": {
+            "net": {
+              "native": "bluetooth_rx",
+              "reference": "Trig_RX_SCL"
+            }
+          }
+        },
+        {
+          "designator": "J6",
+          "page": "Schematic1/P1",
+          "pin_number": "3",
+          "kind": "pin_value_mismatch",
+          "diffs": {
+            "net": {
+              "native": "Trig_RX_SCL",
+              "reference": "bluetooth_rx"
+            }
+          }
+        }
+      ],
+      "uncomparable_count": 0,
+      "coverage_gap_count": 0
+    },
+    "boot-a": {
+      "source": "DockV2-F103,boot-a,mock-ms,J_UART1.3-TX",
+      "bytes": 564,
+      "first": 1,
+      "last": 670,
+      "idle_interval": [
+        670,
+        1670
+      ],
+      "csv_sha256": "3077f0c17d5a8d4b8ace860469170cba08f149fbf4a79fc2f71ee46a1e11827c",
+      "tx_sha256": "abf844a579c19b91bda2c22b7de3aee70c5a72f7641c8dd978939a24877fb718"
+    },
+    "boot-b": {
+      "source": "DockV2-F103,boot-b,mock-ms,J_UART1.3-TX",
+      "bytes": 564,
+      "first": 1,
+      "last": 670,
+      "idle_interval": [
+        670,
+        1670
+      ],
+      "csv_sha256": "ab5156ba3458520e6eadf9b9c3e2a21ef7b901b170e3070b6e8284e3e3ff1c24",
+      "tx_sha256": "abf844a579c19b91bda2c22b7de3aee70c5a72f7641c8dd978939a24877fb718"
+    },
+    "fixture_sha256": "d1f7df825c383059c41d2fdcc17c880242ba7eea2b49b4fc1d9982bcfb153721",
+    "summary_sha256": "13851c64fae0e9fcaec1000a8cd06ee1732b16d513cec4a803c4df9a18bf4397",
+    "single_exact": true,
+    "repeated_rejected": true,
+    "summary_only_rejected": true,
+    "dock_pcb_only_pin_rows": [
+      [
+        "1",
+        "1",
+        null,
+        "unconnected",
+        "present",
+        "none",
+        0,
+        []
+      ],
+      [
+        "2",
+        "2",
+        null,
+        "unconnected",
+        "present",
+        "none",
+        0,
+        []
+      ],
+      [
+        "3",
+        "3",
+        "PA9",
+        "connected",
+        "present",
+        "explicit_label",
+        1,
+        [
+          [
+            "P4",
+            "6",
+            "6"
+          ]
+        ]
+      ],
+      [
+        "4",
+        "4",
+        "PA10",
+        "connected",
+        "present",
+        "explicit_label",
+        1,
+        [
+          [
+            "P4",
+            "7",
+            "7"
+          ]
+        ]
+      ],
+      [
+        "5",
+        "5",
+        "GND",
+        "connected",
+        "present",
+        "explicit_label",
+        18,
+        [
+          [
+            "C1",
+            "2",
+            "2"
+          ],
+          [
+            "C2",
+            "2",
+            "2"
+          ],
+          [
+            "C3",
+            "2",
+            "2"
+          ],
+          [
+            "C4",
+            "2",
+            "2"
+          ],
+          [
+            "C5",
+            "2",
+            "2"
+          ],
+          [
+            "C6",
+            "2",
+            "2"
+          ],
+          [
+            "C7",
+            "2",
+            "2"
+          ],
+          [
+            "J_CAN",
+            "3",
+            "3"
+          ],
+          [
+            "J_EXP",
+            "4",
+            "4"
+          ],
+          [
+            "J_SHT30",
+            "2",
+            "2"
+          ],
+          [
+            "LED1",
+            "2",
+            "K"
+          ],
+          [
+            "P3",
+            "2",
+            "2"
+          ],
+          [
+            "P4",
+            "19",
+            "19"
+          ],
+          [
+            "R12",
+            "2",
+            "2"
+          ],
+          [
+            "R9",
+            "2",
+            "2"
+          ],
+          [
+            "SW1",
+            "2",
+            "2"
+          ],
+          [
+            "U2",
+            "4",
+            "GND"
+          ],
+          [
+            "U3",
+            "2",
+            "GND"
+          ]
+        ]
+      ]
+    ],
+    "dock_query": "schfirm read-netlist <Dock V2 .eprj3> --component J_UART1 --compact --pcb-only"
+  }
+}

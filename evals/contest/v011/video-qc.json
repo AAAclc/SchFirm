@@ -1,0 +1,42 @@
+{
+  "sha256": "286f1119c9d3c6279edf218e03c3e030e9c7ef54808bd33fca37ff04e119a072",
+  "bytes": 33155601,
+  "duration_s": 331.76,
+  "video_frames": 8294,
+  "fps": 25,
+  "dimensions": [
+    1920,
+    1080
+  ],
+  "streams": "H.264 High BT.709, AAC LC mono 48 kHz",
+  "chapters": 9,
+  "sections": 32,
+  "source_visuals": 130,
+  "frames_sampled": 237,
+  "max_mean_pixel_error": 2.485,
+  "subtitle_checks": 105,
+  "min_subtitle_margins": [
+    470,
+    492,
+    52,
+    45
+  ],
+  "voice_alignment_min_correlation": 0.8862,
+  "qr_times": [
+    319.0,
+    325.0,
+    330.0
+  ],
+  "qr_target": "https://github.com/AAAclc/SchFirm",
+  "full_decode_errors": 0,
+  "black_intervals_over_200ms": 0,
+  "faststart": true,
+  "topic": "#嘉立创EDA AI生态热身赛",
+  "loudness_lufs": -17.6,
+  "true_peak_dbfs": -1.7,
+  "qr_smaller_sizes_verified": [
+    "1280x720",
+    "854x480",
+    "640x360"
+  ]
+}

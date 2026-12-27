@@ -1,0 +1,83 @@
+{
+  "source": "Windows PowerShell 7.7.0, separate local recording. 11 command blocks and 2 directory changes, measured by the recording host.",
+  "commands": [
+    {
+      "cmd": "Get-ChildItem *.zip | ForEach-Object {\n  $hash = (Get-FileHash $_).Hash\n  $want = (Get-Content \"$_.sha256\").Split(\" \")[0]\n  \"$($_.Name)   SHA256  $($hash -eq $want)\"\n}",
+      "out": "schfirm-core-0.1.1.zip   SHA256  True\nschfirm-skill-0.1.1.zip   SHA256  True",
+      "ms": 74,
+      "id": "zip"
+    },
+    {
+      "cmd": "Expand-Archive schfirm-core-0.1.1.zip core\nSet-Location core\nuv venv --quiet --python 3.12 .venv\n$env:Path = \"$(Resolve-Path .venv/Scripts);$env:Path\"\nuv pip install -q --offline (Get-Item *.whl)\npython --version\nuv pip show schfirm | Select-String '^Version'",
+      "out": "Python 3.12.15\n\nVersion: 0.1.1",
+      "ms": 603,
+      "id": "install"
+    },
+    {
+      "cmd": "Get-Content skills/schfirm/SKILL.md -TotalCount 2\n(Get-Command schfirm).Source -eq\n  (Resolve-Path .venv/Scripts/schfirm.exe).Path\nSet-Location skills/schfirm\n$r = python -I -B -S scripts/check_ioc.py `\n  examples/f103_minimal_base.ioc\n($r | ConvertFrom-Json).status",
+      "out": "---\nname: schfirm\nTrue\nno_structural_issues",
+      "ms": 154,
+      "id": "entry"
+    },
+    {
+      "cmd": "Set-Location ../..\n$pcb = Get-ChildItem hardware/carrier* -Recurse -Filter *.eprj3\n$r = schfirm read-netlist $pcb --component J_UART1 --compact --pcb-only\n$m = ($r | ConvertFrom-Json).data.query_result.matches[0]\n$m.pin_rows | ForEach-Object { \"$($_[0])    $($_[2])    $($_[3])\" }",
+      "out": "1        unconnected\n2        unconnected\n3    PA9    connected\n4    PA10    connected\n5    GND    connected",
+      "ms": 349,
+      "id": "jack"
+    },
+    {
+      "cmd": "$v7 = Get-ChildItem hardware/PID* -Recurse -Filter *.eprj3\n$ref = Get-ChildItem hardware/PID* -Recurse -Filter V7-sch.json\n$r = schfirm read-netlist $v7 --compare $ref\n$c = ($r | ConvertFrom-Json).data.comparison\n$c | Select-Object matched_pin_count, pin_diff_count",
+      "out": "matched_pin_count pin_diff_count\n----------------- --------------\n              172              0",
+      "ms": 344,
+      "id": "native"
+    },
+    {
+      "cmd": "$r = schfirm read-netlist $v7 --compare `\n  evals/m1/fixtures/swapped_v7_netlist.json\n\"exit = $LASTEXITCODE\"\n$c = ($r | ConvertFrom-Json).data.comparison\n\"matched = $($c.matched_pin_count)\"\n$c.pin_mismatches | ForEach-Object {\n  $d=$_.diffs.net\n  \"$($_.designator).$($_.pin_number)   $($d.native)  ->  $($d.reference)\"\n}",
+      "out": "exit = 1\nmatched = 170\nJ4.4   bluetooth_rx  ->  Trig_RX_SCL\nJ6.3   Trig_RX_SCL  ->  bluetooth_rx",
+      "ms": 295,
+      "id": "flip"
+    },
+    {
+      "cmd": "Set-Location evals/contest/fixtures\n$j = Get-Content inputs.json -Raw | ConvertFrom-Json\n$f = 'subset-4.txt'\n(Get-FileHash $f).Hash -eq $j.sha256.\"evals/contest/fixtures/$f\"\nGet-Content $f | Select-String 'Start|SKIPPED|Overall'",
+      "out": "True\n\n[SCHFIRM] DockV2 STM32F103C8T6 SelfTest Start\nFLASH_RW SKIPPED (write not authorized)\nI2C_FAULT SKIPPED (fault injection not enabled)\n[SCHFIRM] SelfTest Overall=PASS_SUBSET executed=4/6 blocked=0 skipped=2",
+      "ms": 21,
+      "id": "self"
+    },
+    {
+      "cmd": "Set-Location ../../../../candidate",
+      "out": "",
+      "ms": 5,
+      "id": "cwd"
+    },
+    {
+      "cmd": "Test-Path build\nmingw32-make -j4 *> compile.log\n\"make exit = $LASTEXITCODE\"\narm-none-eabi-size build/uartbench.elf\n(Get-Item build/uartbench.bin).Length",
+      "out": "False\nmake exit = 0\n   text\t   data\t    bss\t    dec\t    hex\tfilename\n   3700\t     12\t   1644\t   5356\t   14ec\tbuild/uartbench.elf\n3712",
+      "ms": 2775,
+      "id": "compile"
+    },
+    {
+      "cmd": "$elf = 'build/uartbench.elf'\narm-none-eabi-objdump -d $elf |\n  Select-String 'bl\\s+.*<MX_USART3_UART_Init>|80001f0:|80001f4:|8000206:'\n(Get-FileHash build/uartbench.bin).Hash",
+      "out": "80001b0:\tf000 f81a \tbl\t80001e8 <MX_USART3_UART_Init>\n 80001f0:\tf44f 4361 \tmov.w\tr3, #57600\t@ 0xe100\n 80001f4:\t6043      \tstr\tr3, [r0, #4]\n 8000206:\tf000 f8b1 \tbl\t800036c <HAL_UART_Init>\n7FC8EF4AE62F68A83548880D7B7687DA609075D0CF46398EE5453EF3E544739B",
+      "ms": 22,
+      "id": "inspect"
+    },
+    {
+      "cmd": "Set-Location ../dma",
+      "out": "",
+      "ms": 4,
+      "id": "cwd"
+    },
+    {
+      "cmd": "$r = schfirm gate-ioc ref.ioc candidate.ioc `\n  --structure bad-s.json --resources bad-r.json\n\"exit = $LASTEXITCODE\"\n$g = ($r | ConvertFrom-Json).data\n$g.decision\n$g.reasons[-1]\n\"generator_started = $($g.generator_started)\"",
+      "out": "exit = 1\nFAIL\nresource_conflict_finding:dma_instance_mismatch\ngenerator_started = False",
+      "ms": 203,
+      "id": "fail"
+    },
+    {
+      "cmd": "$r = schfirm gate-ioc ref.ioc candidate.ioc `\n  --structure bad-s.json --resources good-r.json\n\"exit = $LASTEXITCODE\"\n$g = ($r | ConvertFrom-Json).data\n$g.decision\n$g.reasons[-1]\n\"generator_started = $($g.generator_started)\"",
+      "out": "exit = 2\nBLOCK\nresource_candidate_ioc_mismatch\ngenerator_started = False",
+      "ms": 200,
+      "id": "mixed"
+    }
+  ]
+}

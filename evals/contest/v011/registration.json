@@ -1,0 +1,69 @@
+{
+  "commit": "63813eecd7270182c68bae2820cd1bdb56cac31c",
+  "release": {
+    "wheel": "d6c82a26d9eef2fcae0582acaf9d226a3049641a8452fab8e8a9cf84585c2ea6",
+    "core": {
+      "name": "schfirm-core-0.1.1.zip",
+      "sha256": "c39368383fd7c98f30b65712e22101658ebb972f046578a81bbd282954df8252",
+      "members": 37,
+      "bytes": 478145
+    },
+    "skill": {
+      "name": "schfirm-skill-0.1.1.zip",
+      "sha256": "8b0589af0a174d0962e3b8b3859c8ac0df10130720564c71922d7616e42b3da3",
+      "members": 18,
+      "bytes": 126549
+    },
+    "manifest": "1100590a4ae96c4e5fb38cdc14a9955397a3234e67a0d93ad09cd1894161ff09"
+  },
+  "models": {
+    "ds": "aly/deepseek-v4.1-flash-1214",
+    "qw": "aly/qwen4-max",
+    "gl": "aly/glm-5.4"
+  },
+  "case_digests": {
+    "PUB-1-A": {
+      "sha256": "b27b9ae9fbc2bc626a98d5d3010803e3f2ace2fdb9c6cc9a81bc56b7b49f2005",
+      "files": 19,
+      "prompt_sha256": "f87cb8a5e75aaa9a354d21c366bbd04d69eb98be8c3ca8a673c41bcc9d257d5a"
+    },
+    "PUB-1-B": {
+      "sha256": "88dd7ad001c9a5a3afd3c8c13527c60f893472baf90e82f01ea7ff30a2538455",
+      "files": 19,
+      "prompt_sha256": "f87cb8a5e75aaa9a354d21c366bbd04d69eb98be8c3ca8a673c41bcc9d257d5a"
+    },
+    "PUB-2-A": {
+      "sha256": "528768b65e55b525a97122de4f0a886eaa49c600a7593aaef833e0d321800958",
+      "files": 21,
+      "prompt_sha256": "d9ef09aef2568e86c8e38d5a22d0ebe88e8b2726bb96a6803f28689f4d96dd9f"
+    },
+    "PUB-2-B": {
+      "sha256": "83db224b610f693c59ee681b0e071008776580a21072dc86a3161860f5825c5c",
+      "files": 18,
+      "prompt_sha256": "d9ef09aef2568e86c8e38d5a22d0ebe88e8b2726bb96a6803f28689f4d96dd9f"
+    },
+    "PUB-3-A": {
+      "sha256": "fb5d71678627a8ec48a4570f6981281a3ad61ba9bc6f3efdeac173f43410bc6f",
+      "files": 17,
+      "prompt_sha256": "e854750d3153e0270ae3a4076cb3f9fdba35463ece4287d27abde438d5c53f61"
+    },
+    "PUB-3-B": {
+      "sha256": "272ccf430cff0c186fe20b8c923385cc1a74f1727d9c95aa41a239d77be78010",
+      "files": 17,
+      "prompt_sha256": "e854750d3153e0270ae3a4076cb3f9fdba35463ece4287d27abde438d5c53f61"
+    }
+  },
+  "input_map": "evals/contest/fixtures/inputs.json",
+  "prompts_from": "evals/contest/dsh-r2/inputs.json",
+  "adapter_sha256": "ecf5f4bf788b34aa8035dc5852397e61f06cd3cdca0718714fe1bd9019b54fd6",
+  "tools": [
+    "list_files",
+    "read_lines",
+    "schfirm_read_netlist"
+  ],
+  "host": "DeepSeek Harness 0.3.0.0",
+  "control": "fresh single-turn read-only session per input, no other case, no corrections, concurrency one per model, up to 3 models simultaneously",
+  "time_limit_s": 600,
+  "token_threshold_incl_cache": 500000,
+  "criteria": "evals/contest/candidate.md # public criteria, score answers separately from budget. Keep overages and incomplete answers."
+}

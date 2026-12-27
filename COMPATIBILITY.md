@@ -1,5 +1,21 @@
 # SchFirm 模型兼容性
 
+## 0.1.1 · 同版公开复测
+
+2026-12-27　·　受测提交 `63813ee`　·　[复验方法](evals/contest/v011/README.md) · [预登记](evals/contest/v011/registration.json) · [首答及调用](evals/contest/v011/public-runs.json) · [可展开的离线报告](evals/contest/v011/report.html)
+
+**三家各完成六场，严格复核后各通过四场。** 同一核心包、相同问题和输入变体、相同三项只读工具。每场第一次作答即终答。18 场都在 600 秒、500,000 Token（含缓存）限额内。整组通过要求六场全部 PASS，本轮没有达到该条件的厂商。
+
+| 模型标识 | 1A | 1B | 2A | 2B | 3A | 3B | 调用 | Token 含缓存 |
+| --- | --- | --- | --- | --- | --- | --- | ---: | ---: |
+| `aly/deepseek-v4.1-flash-1214` | PASS | PASS | PASS | FAIL | FAIL | PASS | 98 | 1,395,046 |
+| `aly/qwen4-max` | PASS | PASS | PARTIAL | FAIL | PASS | PASS | 67 | 560,162 |
+| `aly/glm-5.4` | PASS | PASS | PARTIAL | FAIL | PASS | PASS | 102 | 1,311,675 |
+
+三家在无源码的 PUB-2-B 中均出现证据不足的断言。另有一场原答暴露 9 处本机路径，公开记录已脱敏，仍按失败计。复核时区分材料读取、答案质量和预算。模型标识按宿主返回登记，无法独立确认实际结算主体。另录的 F103 与 F411 两场[实操](evals/contest/v011/demo-runs.json)使用不同的权限范围，不计入表内。
+
+## 历史成绩，沿用各自受测提交
+
 2026-12-25 · 公开三题历史基线 `75d946f` / `3563cf3` + R1.3 冻结 16 文件核心（通义/智谱公开复测 + S6 同模型配对）· [版本和评分](evals/contest/candidate.md) · [单场明细及成本](evals/contest/model-runs.md) · [R1.3 跨厂商复测](evals/contest/multi-vendor-r13/results.md) · [S6 配对实测](evals/contest/s6-dsh/results.md) · [历史模型记录](ACCEPTANCE.md) · [安装测试](evals/contest/install.md)
 
 **OpenAI Codex 通过三道公开题及各自对照，共 6/6 场。** 成绩限定在使用本地只读工具适配器的配置。另一次原生 Shell 尝试受阻，详见[原始答复摘录和用量](evals/contest/model-runs.md)及[逐场动作](evals/contest/codex-public.json)。受测版本只覆盖这批公开回归，不代表完成全厂商或实板验收。

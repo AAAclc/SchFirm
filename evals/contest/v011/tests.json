@@ -1,0 +1,95 @@
+{
+  "ci-local": {
+    "passed": 329,
+    "skipped": 11,
+    "deselected": 7,
+    "last_line": "329 passed, 11 skipped, 7 deselected in 174.09s (0:02:54)",
+    "log_sha256": "7a28bed660d5e9a2c4bb164814f615ecd167f9f4fa6e8aaeef181f65700bd84a"
+  },
+  "pre1-pytest": {
+    "passed": 332,
+    "skipped": 8,
+    "deselected": 7,
+    "last_line": "332 passed, 8 skipped, 7 deselected in 171.27s (0:02:51)",
+    "log_sha256": "27592d811eb086a2be080cc80e6294d5ea90e78d2c7bf6ce16f591c08d293eee"
+  },
+  "with-dock-pytest": {
+    "passed": 333,
+    "skipped": 7,
+    "deselected": 7,
+    "last_line": "333 passed, 7 skipped, 7 deselected in 172.55s (0:02:52)",
+    "log_sha256": "ba9a64e72fe91f67c96a1eb1d0ea398bc049a8f11d0d733a6a7af71663cddd54"
+  },
+  "pre1-pub": {
+    "passed": 11,
+    "skipped": 0,
+    "deselected": 0,
+    "last_line": "11 passed in 2.32s",
+    "log_sha256": "f80df26e40cdc0b4bc951348d7bb1043d14a031ee2d2366d62e437a9ee2e5d01"
+  },
+  "gate-plus": {
+    "passed": 34,
+    "skipped": 0,
+    "deselected": 0,
+    "last_line": "34 passed in 6.33s",
+    "log_sha256": "03dd6e68266d57ebdff4daa3e8990e9d518cf04f5e51528df4794865c0fd2d63"
+  },
+  "dock-again": {
+    "passed": 5,
+    "skipped": 0,
+    "deselected": 0,
+    "last_line": "5 passed in 1.82s",
+    "log_sha256": "e6ee47599fc930983b05657e86ffd748f0800855b086915e0a3c206ac8acb9d8"
+  },
+  "bench-again": {
+    "passed": 8,
+    "skipped": 0,
+    "deselected": 0,
+    "last_line": "8 passed in 0.54s",
+    "log_sha256": "6774bae8a23f74ad8dc59fd99c9bdba91e9456ab9b73f5aed505b2739050f0b5"
+  },
+  "historical-test": {
+    "passed": 131,
+    "skipped": 5,
+    "deselected": 0,
+    "last_line": "131 passed, 5 skipped in 20.64s",
+    "log_sha256": "14ef0d80849b9eda235873cc3ed27823cc0f401c9b545deb84da7e1adf695150"
+  },
+  "lint": "All checks passed!",
+  "host_output": [
+    "ALL DOCK V2 HOST C DRIVER TESTS PASSED (5/5 groups)",
+    "I2C idle status=0 clocks=0 frames=3 mock_ms=102",
+    "I2C transient status=0 clocks=3 frames=3 mock_ms=102",
+    "I2C held status=3 clocks=9 frames=0 mock_ms=1",
+    "I2C released status=0 clocks=0 frames=3 mock_ms=102",
+    "I2C second-crc status=4 clocks=0 frames=1 mock_ms=67",
+    "I2C poll-timeout status=1 clocks=0 frames=2 mock_ms=121",
+    "I2C third-stall status=1 clocks=0 frames=2 mock_ms=336",
+    "DMA CCR=250 pairs=16 PA0=2048 PA1=1023",
+    "DMA CCR=500 pairs=16 PA0=2048 PA1=2047",
+    "DMA CCR=750 pairs=16 PA0=2048 PA1=3071",
+    "events.csv SHA-256 3077f0c17d5a8d4b8ace860469170cba08f149fbf4a79fc2f71ee46a1e11827c",
+    "ALL DOCK V2 HOST C DRIVER TESTS PASSED (5/5 groups)",
+    "I2C idle status=0 clocks=0 frames=3 mock_ms=102",
+    "I2C transient status=0 clocks=3 frames=3 mock_ms=102",
+    "I2C held status=3 clocks=9 frames=0 mock_ms=1",
+    "I2C released status=0 clocks=0 frames=3 mock_ms=102",
+    "I2C second-crc status=4 clocks=0 frames=1 mock_ms=67",
+    "I2C poll-timeout status=1 clocks=0 frames=2 mock_ms=121",
+    "I2C third-stall status=1 clocks=0 frames=2 mock_ms=336",
+    "DMA CCR=250 pairs=16 PA0=2048 PA1=1023",
+    "DMA CCR=500 pairs=16 PA0=2048 PA1=2047",
+    "DMA CCR=750 pairs=16 PA0=2048 PA1=3071",
+    "events.csv SHA-256 ab5156ba3458520e6eadf9b9c3e2a21ef7b901b170e3070b6e8284e3e3ff1c24",
+    "first/last TX, idle, end, bytes 1 670 670 1670 564"
+  ],
+  "versions": {
+    "uv": "0.13.0",
+    "python": "3.12.15",
+    "platform": "Windows x64"
+  },
+  "revision_items": {
+    "historical-test": "3563cf330f336e0684bbbe091388e6b63c918fa7",
+    "default": "63813eecd7270182c68bae2820cd1bdb56cac31c"
+  }
+}

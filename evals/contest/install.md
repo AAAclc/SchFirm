@@ -1,8 +1,30 @@
-# SchFirm 0.1.0 独立安装与分发核验
+# SchFirm 独立安装与分发核验
 
 [Windows 快速安装与移除](INSTALL-core.md) · [测试源码](../../tests/integration/test_m1_readonly_packaging.py) · [公开题](public-cases.md)
 
 独立 Skill ZIP 可直接交给支持 Skill 的宿主。核心 ZIP 另含 wheel、公开案例及安装说明。
+
+## 0.1.1 · 本地复验版本
+
+[受测提交与结果](v011/README.md)　·　[两包与清单摘要](v011/registration.json)　·　[生成前复核](INSTALL-core.md#生成前复核)
+
+在 `63813ee` 完整源码根目录运行下列命令。使用空输出目录可以避免与其他批次混放。下方 P4-T8 的下载链接对应 0.1.0，旧版不包含本版新增的 `gate-ioc` 命令。
+
+```text
+uv sync --frozen
+uv run --frozen python tools/build_core.py
+uv run --frozen python tools/build_core.py --skill-only
+```
+
+| 文件 | 实际大小与范围 | SHA-256 |
+| --- | --- | --- |
+| `schfirm-core-0.1.1.zip` | 478,145 B，37 项 | `c39368383fd7c98f30b65712e22101658ebb972f046578a81bbd282954df8252` |
+| `schfirm-skill-0.1.1.zip` | 126,549 B，18 项 | `8b0589af0a174d0962e3b8b3859c8ac0df10130720564c71922d7616e42b3da3` |
+| `schfirm-0.1.1-py3-none-any.whl` | 92,315 B，位于核心包内 | `d6c82a26d9eef2fcae0582acaf9d226a3049641a8452fab8e8a9cf84585c2ea6` |
+
+同一环境重复构建得到相同的 ZIP 和校验文件。两份 ZIP 内的 16 个入口、参考、脚本和示例文件逐字节一致。解压后核对内置 `SHA256SUMS`。独立包直接读取 `schfirm/SKILL.md`，核心包指向 `skills/schfirm/SKILL.md`。核心包内置 `INSTALL.md` 的相对链接按解压后的目录解析，仓库侧可直接打开 [IOC 操作方法](../../skills/schfirm/references/ioc-editing.md)。
+
+已在仓库外新建 Python 3.12.15 环境，从核心包离线安装 wheel，核实模块和 CLI 来自新目录。实录环境有依赖缓存，首次安装可能需要联网。可实际生成的完整公开 IOC 在[源码样例目录](../cubemx-validation/fixtures/)，与随包教学片段分开。模型、SDK、编译器和评测台需另备。
 
 ## P4-T8 发布
 
