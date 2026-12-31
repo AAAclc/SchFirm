@@ -55,8 +55,8 @@ FW07 的严格试验中，Arm GCC 启动报 `WinError 623`，备用 Clang 在 Ap
 
 | 项目 | 文件数 | SHA-256 |
 | --- | ---: | --- |
-| [核心包](../../../dist/dsh-three-mcu/candidate-01/core/schfirm-core-0.1.1.zip) | 37 | `92b1ae5bce63e2fd57c8de43792a84e93c452de6cfa3183703b8181f8654ab0e` |
-| [独立 Skill 包](../../../dist/dsh-three-mcu/candidate-01/standalone/schfirm-skill-0.1.1.zip) | 18 | `f8e85cc68b3ae71b95c9dec2ec8ce73838e5026562453014ec1301f620f95f85` |
+| 核心包 `schfirm-core-0.1.1.zip` | 37 | `92b1ae5bce63e2fd57c8de43792a84e93c452de6cfa3183703b8181f8654ab0e` |
+| 独立 Skill 包 `schfirm-skill-0.1.1.zip` | 18 | `f8e85cc68b3ae71b95c9dec2ec8ce73838e5026562453014ec1301f620f95f85` |
 | `schfirm-0.1.1-py3-none-any.whl` | — | `d6c82a26d9eef2fcae0582acaf9d226a3049641a8452fab8e8a9cf84585c2ea6` |
 | [公开材料清单](../fixtures/inputs.json) | — | `133feeb86f764122f9cca00c07d9bc6c31fd9d9166e7bcec5180d327c2649b36` |
 | [版本清单](../../../manifest.json) | — | `c4c8e1c199f033a025203f60ee43a44bec689c59f891550ac9ac8b3af7f4fef9` |
@@ -72,4 +72,4 @@ wheel 的 `RECORD` 已逐文件核对，wheel 字节与上一版一致。核心�
 | `references/tools.md` | `52b63fa895d4f70e20bb1b75094fc792b674d97d4b0dbc98af941542e6c6986d` |
 | `references/verification.md` | `a6f5005646be76a1e0cbcb9232c72a52ec034284b785aa99650f5a37abbf6682` |
 
-[本地校验清单](../../../dist/dsh-three-mcu/candidate-01/acceptance.json)索引复跑日志、候选源文件和安装记录。公开验收仍使用 [0.1.1 发布记录](../../../ACCEPTANCE.md)中的原始口径。
+FW09 原包及索引 `dist/dsh-three-mcu/candidate-01/acceptance.json` 只保存在本机。公开材料可核对上表摘要和[补验明细](results.md)。复现后续 B6 请使用[对应提交和安装包摘要](../install.md#b6)。

@@ -1,8 +1,20 @@
 # 图码直通 SchFirm
 
-**让 AI 结合嘉立创 EDA 原理图和实际固件，解释接口为什么没反应。**
+**把嘉立创 EDA 原生工程和功能需求交给 AI，从查清引脚、编写固件到构建和复验，每一步都能回到图纸、源码与运行记录。**
 
-[独立安装](evals/contest/install.md) · [开发与两次盲修](evals/contest/engineering.md) · [三道公开题](evals/contest/public-cases.md) · [目标验收表](ACCEPTANCE.md) · [Skill 入口](skills/schfirm/SKILL.md) · 0.1.1 · `#嘉立创EDA AI生态热身赛`
+[B6 安装与校验](evals/contest/install.md#b6) · [三道公开题](evals/contest/public-cases.md) · [目标验收表](ACCEPTANCE.md) · [模型记录](COMPATIBILITY.md) · [Skill 入口](skills/schfirm/SKILL.md) · `#嘉立创EDA AI生态热身赛`
+
+**复现 B6 请固定 [源码 080785b](https://github.com/AAAclc/SchFirm/tree/080785bddf54259b890133073a568b6282d1355c)。** 多个候选都叫 `0.1.1`，请核对提交和两包摘要。[B6 验收](ACCEPTANCE.md#b6)区分本次离线复验、两场只读交付和早期三家模型的成绩。
+
+| 想看 AI 完成什么 | 可以核对什么 |
+| --- | --- |
+| [从原理图追到固件](#快速体验) | 读取嘉立创 `.eprj3` 和相邻的 `sch/`，从连接器查到 MCU 引脚，再找到初始化和发送位置 |
+| [给已有工程加功能](evals/contest/engineering.md) | 为 Dock V2 增加可选自检摘要，先复现测试失败，交付补丁，再核对四种日志和两份固件 |
+| [在三款芯片上验收应用](evals/contest/v7-hal-migration.md) | 分看 STM32、GD32、CH32 的构建与回放，核对共同执行的场景和未覆盖的部分 |
+
+开发与迁移示例沿用各自的受测版本。生成或修改工程还需要功能需求、可写副本及相应工具链。公开例程可离线验证，实板表现须另测。
+
+## 从一个串口问题看图码如何对应
 
 > **Dock V2 上电一阵才开始看串口，没有日志就能判断 TX 坏了吗？**
 
@@ -50,13 +62,14 @@ python -I -B -S skills/schfirm/scripts/audit_project.py snapshot skills/schfirm/
 
 ## 快速体验
 
-已有核心 ZIP 可按 [Windows 快速安装](evals/contest/INSTALL-core.md) 直接使用。用源码构建同版 ZIP，完成下方同步后运行 `uv run --frozen python tools/build_core.py`，产物和校验文件在 `dist/`。
+已有核心 ZIP 可按 [Windows 快速安装](evals/contest/INSTALL-core.md) 使用。需要自己打包时，见 [B6 固定提交构建步骤](evals/contest/install.md#b6)。
 
-安装 Git、Python 3.11 或更高版本和 [uv](https://docs.astral.sh/uv/)。在 PowerShell 中运行，已有本版仓库可跳过前两行。首次安装需要包源，以下查询无需模型账号、开发板、厂商 SDK 或配套 Skill。
+准备 Git、Python 3.11 或更高版本和 [uv](https://docs.astral.sh/uv/)。在 PowerShell 中用新目录复现 B6。若已在该提交的干净副本根目录，直接从 `uv sync` 开始。首次安装需要包源或缓存，以下查询无需模型账号、开发板、厂商 SDK 或配套 Skill。
 
 ```powershell
-git clone https://github.com/AAAclc/SchFirm.git
-Set-Location SchFirm
+git clone https://github.com/AAAclc/SchFirm.git SchFirm-B6
+Set-Location SchFirm-B6
+git switch --detach 080785bddf54259b890133073a568b6282d1355c
 uv sync --frozen
 uv run --frozen schfirm --help
 uv run --frozen schfirm read-netlist hardware/carrier_lqfp48_v2/SchFirm_Carrier_Dock_V2/SchFirm_Carrier_Dock_V2.eprj3 --component J_UART1 --pcb-only --compact
@@ -70,7 +83,7 @@ uv run --frozen schfirm read-netlist hardware/carrier_lqfp48_v2/SchFirm_Carrier_
 
 > 先读 skills/schfirm/SKILL.md。只读检查 hardware/carrier_lqfp48_v2/SchFirm_Carrier_Dock_V2/ 下的原生工程和 firmware/dock_v2_f103/src/。Dock V2 上电一阵才开始看串口，没有日志就能判断 TX 坏了吗？请用 uv run --frozen schfirm 查线，结合实际调用位置给出判断、未知项和下一步。不改文件、不构建、不操作设备。
 
-这是引导体验。要独立检验回答是否随证据变化，请用[公开题的六份输入](evals/contest/public-cases.md)，让模型只看当次材料。[DSH 第二轮复测](evals/contest/dsh-r2/results.md)在专用只读配置下六场首答均通过，详见[模型兼容性与限制](COMPATIBILITY.md)。不同候选和工具环境的成绩分开登记。
+这是引导体验。要独立检验回答是否随证据变化，请用[公开题的六份输入](evals/contest/public-cases.md)，让模型只看当次材料。[历史 DSH 复测](evals/contest/dsh-r2/results.md)的六场成绩仅适用于当时的候选和工具配置。B6 的[只读交付对照](evals/contest/re06-delivery/blind-results.md)检查另一项能力，即 AI 能否根据三款芯片的记录准确报告覆盖范围与遗漏。
 
 | 题目 | 换一个条件再问 |
 | --- | --- |
@@ -133,7 +146,7 @@ uv run --frozen pytest -ra
 uv run --frozen ruff check --no-cache src tests skills/schfirm/scripts evals/contest/v7-hal/replay.py
 ```
 
-本轮发布验收区分三层证据。公开副本覆盖只读查询、离线回放和工具缺失时的降级。获准使用的平衡车隔离副本覆盖了不同环节。C01–C05、C10 和 C11 完成生成、编译与产物核验。C09 核对旧版生成兼容性。C12 复验编译缺陷归因和失步拦截。未解释的 `CodeEngine:255` 等日志仍将生成标为 `CONDITIONAL_PASS`。缺匹配旧 DB 或固件的环境会停止生成，可按实际能力核对草稿或构建已有源码。平衡车实板烧录、通信和运行均为 `NOT_RUN`。见[本轮发布验收](ACCEPTANCE.md#p4-t7-发布验收)和[工程补验记录](evals/cubemx-validation/results.md#p3-t5-与-p3-t6-补验)。
+历史 P4-T7 验收区分三层证据。公开副本覆盖只读查询、离线回放和工具缺失时的降级。获准使用的平衡车隔离副本覆盖了不同环节。C01–C05、C10 和 C11 完成生成、编译与产物核验。C09 核对旧版生成兼容性。C12 复验编译缺陷归因和失步拦截。未解释的 `CodeEngine:255` 等日志仍将生成标为 `CONDITIONAL_PASS`。缺匹配旧 DB 或固件的环境会停止生成，可按实际能力核对草稿或构建已有源码。平衡车实板烧录、通信和运行均为 `NOT_RUN`。见[P4-T7 发布验收](ACCEPTANCE.md#p4-t7-发布验收)和[工程补验记录](evals/cubemx-validation/results.md#p3-t5-与-p3-t6-补验)。
 
 要验证完整环境，在具备依赖的干净副本运行以下命令。SDK 不在常规位置时设置 `STM32CUBE_F1_DIR` 指向含 `Drivers` 的目录。严格模式遇到缺依赖返回非零。未选择的用例不计通过，验全套时不要加筛选参数。
 
@@ -147,7 +160,7 @@ uv run --frozen pytest -ra --require-full
 
 ## 能力和边界
 
-- **AI 与工具分工**　宿主 AI 选择证据、判断风险并提出验证步骤。CLI 负责读图、逐针对照、核查资源分配、归并 V3 日志与发现本机工具。`uv run --frozen schfirm doctor --task schematic` 可检查环境。
+- **AI 与工具分工**　AI 从需求和图纸推导接口与约束，获准后在副本中编写或修改固件，核对构建结果并跟进失败用例。CLI 负责读图、逐针对照、核查资源、归并日志与发现本机工具。可用 `uv run --frozen schfirm doctor --task schematic` 检查环境。
 - **读图范围**　`--pcb-only` 在原理图中排除标记为不转 PCB 的器件。本例统计 34 件、124 条针脚记录，未读取 `.epcb2` 检查实际布线、铜层或 DRC。遇到缺页、歧义或不支持的图元请核对 `coverage_gaps`。资源检查仅覆盖给定分配表及 `checked_scope`。
 - **离线成果**　[Dock V2](evals/m2/dock_v2_f103_build_report.md) 已交叉编译并运行宿主机替身；[T07 三份 SPL 基准](evals/contest/migration.md) 已完成 6/6 双目标交叉构建与离线逐帧回放；[V7 HAL 专项](evals/contest/v7-hal-migration.md)（另见[源工程审计](evals/m2/s1_balance_car_audit.md)）已完成原版 35/35 隔离重建、STM32F103/CH32V203/GD32F303 三芯原生 SDK 交叉构建与 Unicorn 指令级差分回放（`C0–C5a` 3/3 匹配，3 类反例拦截，Q1–Q3 源缺陷与 CH32 早期硅版勘误均已留证）。上述所有离线成果均 **不含 L3 台架观测或 L4 实板运行（NOT_RUN）**。
 - **历史模型评测**　[首轮缺陷](docs/superpowers/specs/2026-12-15-schfirm-session-review-design.md)已保留。[B1-r4](evals/session-review/b1-r4-retest.md) 在 `7a39c27` 完成同版六场复验。[Q5](evals/session-review/q5-compact-evaluation.md) 的三场在 `fd9b739`，修复版 `2155044` 已复核 590 组等价性。三场网表截断合计从 10 次降至 1 次，未证明整体提速。

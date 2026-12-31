@@ -1,14 +1,31 @@
 # 图码直通 SchFirm 目标验收表
 
-[0.1.1 同版复验](evals/contest/v011/README.md) · [演示索引](evals/contest/v011/video.md) · [离线报告](evals/contest/v011/report.html) · [P4-T8 发布验收](#p4-t8-发布验收) · [安装与复测](README.md) · `#嘉立创EDA AI生态热身赛`
+[B6 复验](#b6) · [安装与核验](evals/contest/install.md#b6) · [三道公开题](evals/contest/public-cases.md) · [63813ee 历史复验](evals/contest/v011/README.md) · [演示索引](evals/contest/v011/video.md) · [P4-T8 发布验收](#p4-t8-发布验收) · `#嘉立创EDA AI生态热身赛`
 
 早期 T01–T08、R1.3 与目标 F 证据沿用各自受测版本，公开基线见 [6905b50](https://github.com/AAAclc/SchFirm/tree/6905b50838a56b4d9e8f476e144a37f0f01d70c8)。
 
 **作品信息**　提交页显示项目名为“图码直通”，赛道为 AI Agent。现有材料未包含平台保存的获批目标全文、练习回执与审核时间。下表按[项目设计 A–G](docs/superpowers/specs/2026-12-08-schfirm-design.md)整理，另将 12 月 8 日的立项文案与[已有证据和差距](evals/contest/v011/goals.md)逐项对照。未据此认定平台已验收。
 
-## 0.1.1 同版验收
+<a id="b6"></a>
 
-受测提交 `63813eecd7270182c68bae2820cd1bdb56cac31c`，2026-12-27。产品、两包和测试输入固定，报告单列。详见[复现方法](evals/contest/v011/README.md)、[两个安装包](evals/contest/install.md)与[影片的实录范围](evals/contest/v011/video.md)。下载 [HTML](evals/contest/v011/report.html) 后可离线展开逐场首答与工具明细。
+## B6 候选复验
+
+**复现基准为 [080785b](https://github.com/AAAclc/SchFirm/tree/080785bddf54259b890133073a568b6282d1355c)。** 在这次提交的干净副本中重建两包，与 [B6 封存摘要](evals/contest/re06-delivery/candidate.md#freeze)相符。版本号相同的早期安装包、模型首答和演示视频另列在下方。
+
+| 复验内容 | 可核对的结果 | 范围与缺口 |
+| --- | --- | --- |
+| [嘉立创原生工程与三道公开题](evals/contest/public-cases.md) | 从核心包安装 CLI，核对六份输入。V7 原始 172/172，换线后 170/172，差异在 J4.4、J6.3。Dock V2 两组均查到 PA9、PA10。自检全日志能定位跳过项，末行汇总只能确认数量与状态 | 测试核对材料和工具输出，模型的回答须另行评测 |
+| [公开构建和主机回放](evals/contest/bench.md) | 已有 Dock V2 ELF 时，默认集 333 通过、7 跳过、7 未选。精简环境下 329 通过、11 跳过、7 未选。主机模拟启动输出 564 字节，随后 1 秒模拟空闲期无新增输出 | 106 项定向测试已包含在默认集内。缺历史输入的项目跳过，CubeMX 真实工程专项未选。没有采集板上波形 |
+| [安装和异常处理](evals/contest/install.md#b6) | 两包共用的 16 份 Skill 文件一致。独立包无需 CLI 即可查出故障 IOC 的 9 项问题。核心包按原件、副本核对报告，顺序正确时允许继续，交换后拦截并退出 2 | BOOT0 仍未知。未启动生成、连接设备或烧录 |
+| [AI 只读交付](evals/contest/re06-delivery/blind-results.md) | 复核既有 Kimi 记录。B6 在两道不同题中各答对 10/11，均保留 4/4 未知项，并指出已确认的失败 | 一场漏汇总窗口总帧数，另一场漏逐款缺帧位置。两场均未达到零遗漏，无法推断自主修复成功率 |
+
+[构建与测试命令](README.md#分层复测) · [同版 GitHub 检查](https://github.com/AAAclc/SchFirm/actions/runs/52687580230) · [模型与题目对应关系](COMPATIBILITY.md#b6)。本地 Windows 计数与 CI 的环境和运行范围分别记录。
+
+<a id="v011"></a>
+
+## 0.1.1 历史验收 · 63813ee
+
+受测提交 `63813eecd7270182c68bae2820cd1bdb56cac31c`，2026-12-27。产品、两包和测试输入固定，报告单列。详见[复现方法](evals/contest/v011/README.md)、[当时的两个安装包](evals/contest/install.md#v011)与[影片的实录范围](evals/contest/v011/video.md)。下载 [HTML](evals/contest/v011/report.html) 后可离线展开逐场首答与工具明细。
 
 | 范围 | 本版核对结果 | 尚未证明的部分 |
 | --- | --- | --- |
@@ -19,7 +36,7 @@
 
 ## 项目目标与证据
 
-L1 表示静态检查或构建，L2 表示离线回放或主机测试，L3 表示台架观测，L4 表示整机实测。每行仅证明实际运行的部分。时间点指向本地 0.1.1 影片，历史材料只标明影片提及的部分。
+L1 表示静态检查或构建，L2 表示离线回放或主机测试，L3 表示台架观测，L4 表示整机实测。每行仅证明实际运行的部分。视频时间点沿用 [63813ee 的演示索引](evals/contest/v011/video.md)，没有录制 B6 的新演示。
 
 | 项目目标（获批全文待核） | 版本与复现入口 | 验收预期 | 已有结果和层次 | 缺口 | 视频时间点 |
 | --- | --- | --- | --- | --- | --- |

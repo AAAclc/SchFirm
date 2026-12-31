@@ -176,7 +176,7 @@ A 的 `build.py` 第 32–33 行、B 的 `tools/build_firmware.py` 第 28 行、
 
 六场正式会话共 560 对调用和返回，适配器记录的参数及载荷按摘要逐条匹配。两场开发各有一次尝试在 `out/` 外写针脚表，被工具拒绝，输入与其他目录无写入差异。没有额外人工补话、越授权访问或设备操作。七个实际工具入口与预登记一致。第一次宿主预设仍暴露额外工具，44.496 s 时中止，消耗 192,541 含缓存 Token，保留原事件和副本。本次预检和有效的第一场合计也在该场约定额度内。
 
-六场均已关闭。DSH 临时预设已撤销，原配置的 SHA-256 已复核。初始快照、原始运行流、判分与脚本日志仅留在本机 `dist/dsh-three-mcu/fw10-01/`。[本地校验清单](../../../dist/dsh-three-mcu/fw10-01/verification.json) · [46 项逐项核对](../../../dist/dsh-three-mcu/fw10-01/review/legacy-rubric-46.csv) · [B0 工程入口](../../../dist/dsh-three-mcu/fw10-01/stage/f02/out/README.md) · [B1 工程入口](../../../dist/dsh-three-mcu/fw10-01/stage/f01/out/README.md)
+六场均已关闭。DSH 临时预设已撤销，原配置的 SHA-256 已复核。原始记录只保存在本机 `dist/dsh-three-mcu/fw10-01/`，包括索引 `verification.json`、46 项核对表 `review/legacy-rubric-46.csv`、B0 工程说明 `stage/f02/out/README.md` 和 B1 工程说明 `stage/f01/out/README.md`。公开材料见[评测协议](protocol.md)和[冻结用例](cases.md)。
 
 独立复核使用匿名运行编号和保留的原始测试输入。分组在结果汇总以及按实际驱动、应用 ABI 适配后续探针时已可见，人工复核部分没有维持盲态。两场开发均未实板验证或烧录。FW10 封存时，FW07 的两个 Arm 严格隔离构建状态沿用 [FW09 记录](candidate.md)。后续隔离补验见下节。本轮未使用 Gemini。
 
@@ -258,7 +258,7 @@ A 的 `build.py` 第 32–33 行、B 的 `tools/build_firmware.py` 第 28 行、
 
 **定位与复验条件。** B1 的 `out/control.c` 第 24、103 行允许 5,000 毫度以内进入静置计数。`out/fw/app.c` 第 184、200、204–207 行在重新就绪时把平滑后的倾角写为零点，下一帧起从原始角度扣除。后续应分别处理陀螺静态偏置和安装直立参考。重连时应保留已确认的直立参考。上电时若无法确认直立，需明确提示，避免把任意静止姿态当成直立。复验须经过原始传感器输入和应用层，核对稳定直立时两轮请求归零、持续倾斜时方向正确，以及有效静置帧不足时不得提前就绪。
 
-本机可查看[四种情况的 900 帧曲线](../../../dist/dsh-three-mcu/handoff-01/upright-comparison.html)、[72 组对照](../../../dist/dsh-three-mcu/handoff-01/upright-reference.json)、[12 组 GPIO 复核索引](../../../dist/dsh-three-mcu/handoff-01/upright-gpio.json)和[24 组匀速输入](../../../dist/dsh-three-mcu/handoff-01/upright-ramp.json)。
+四种情况的 900 帧曲线、72 组对照、12 组 GPIO 复核和 24 组匀速输入只保存在本机 `dist/dsh-three-mcu/handoff-01/`，分别对应 `upright-comparison.html`、`upright-reference.json`、`upright-gpio.json` 和 `upright-ramp.json`。
 
 ### 下一版应先验证什么
 
@@ -287,4 +287,4 @@ A 的 `build.py` 第 32–33 行、B 的 `tools/build_firmware.py` 第 28 行、
 
 **公开候选复跑。** 核对 FW09 冻结的 262 个公开源文件，离线建立新环境。保留可启动的 Arm GNU 13.3.1，用官方 F1 1.8.7 和 CMake 预设重新构建 Dock V2。BIN、HEX 与原有公开工程产物逐字节一致。Ruff 通过，pytest 默认 347 项中 **333 通过、7 跳过、7 未选、0 失败**。相对 FW09 多通过的 1 项是 Dock V2 ELF。跳过的是历史构建日志、IOC 和 5 个私有归档测试，未选的是 7 个 CubeMX 实车工程 E2E。两份候选包的 37、18 个条目、16 个共用 Skill 文件、wheel 记录和公开材料清单均复核通过。历史归档 917 条摘要、六场 560 对调用、配置恢复摘要与原验收记录一致。
 
-仅本机可用的补验证据包括 [OLED 三芯画面对比](../../../dist/dsh-three-mcu/handoff-01/oled-comparison.html)、[应用回放](../../../dist/dsh-three-mcu/handoff-01/application-replay.json)、[整屏发送](../../../dist/dsh-three-mcu/handoff-01/oled-wire.json)、[单帧故障](../../../dist/dsh-three-mcu/handoff-01/selective-faults.json)、[阶段用时](../../../dist/dsh-three-mcu/handoff-01/phases.json)、[Arm 隔离](../../../dist/dsh-three-mcu/handoff-01/arm-acceptance.json)、[CH32 隔离](../../../dist/dsh-three-mcu/handoff-01/rv-acceptance.json)和[回归与包核验](../../../dist/dsh-three-mcu/handoff-01/recheck.json)。
+补验原件只保存在本机 `dist/dsh-three-mcu/handoff-01/`。OLED 三芯画面、应用回放、整屏发送和单帧故障记录分别为 `oled-comparison.html`、`application-replay.json`、`oled-wire.json` 和 `selective-faults.json`。阶段用时、Arm 与 CH32 隔离构建、回归与包核验记录分别为 `phases.json`、`arm-acceptance.json`、`rv-acceptance.json` 和 `recheck.json`。

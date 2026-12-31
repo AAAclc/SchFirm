@@ -1,6 +1,6 @@
 # S6 · 同模型有无 SchFirm Skill 七对公开配对实测结果（DSH）
 
-2026-12-25 · 候选：R1.3 冻结 16 文件核心 Skill（`schfirm-core-0.1.0.zip` `f8070903...`、`schfirm-skill-0.1.0.zip` `156002bf...`）· [预登记清单](inputs.json) · [逐场脱敏审计与动作摘要](s6-audit.json) · [既有 S6 题面](../s6-inputs.json) · [跨厂商兼容性](../../COMPATIBILITY.md)
+2026-12-25 · 候选：R1.3 冻结 16 文件核心 Skill（`schfirm-core-0.1.0.zip` `f8070903...`、`schfirm-skill-0.1.0.zip` `156002bf...`）· [预登记清单](inputs.json) · [逐场脱敏审计与动作摘要](s6-audit.json) · [既有 S6 题面](../s6-inputs.json) · [跨厂商兼容性](../../../COMPATIBILITY.md)
 
 **核心结论**：在同一宿主（`DeepSeek Harness 0.3.0.0` 默认桌面预设，未改动桌面 `cordis.patch.yml`）、同一模型（`aly/deepseek-v4.1-flash-1214`，默认推理档）、同一冻结 `schfirm 0.1.0` wheel CLI 与同一批公开材料（零私有归档）下，串行完成 `S6-1`–`S6-7` 共 7 对（14 场主测，另单列 `S6-7` Base 孤立复测 `r2_solo` 与 2 次预检探针）：
 
@@ -81,5 +81,5 @@
 
 ## 4. 局限与后续建议
 
-1. 本轮为在**不修改用户桌面 `cordis.patch.yml`** 前提下的默认宿主 1:1 真实配对；由于 36 工具上下文和系统提示与 Skill 引用规则存在冲突，本轮不能直接与 [DSH-R2](../dsh-r2/results.md) 的三工具受限 MCP 预算成绩混算，已在 [COMPATIBILITY.md](../../COMPATIBILITY.md) 明确标明配置边界。
+1. 本轮为在**不修改用户桌面 `cordis.patch.yml`** 前提下的默认宿主 1:1 真实配对；由于 36 工具上下文和系统提示与 Skill 引用规则存在冲突，本轮不能直接与 [DSH-R2](../dsh-r2/results.md) 的三工具受限 MCP 预算成绩混算，已在 [COMPATIBILITY.md](../../../COMPATIBILITY.md) 明确标明配置边界。
 2. 如后续希望在三工具只读 MCP 预设下复验 S6（消除默认宿主 36 工具 Token 膨胀与系统提示路径链接冲突），需由用户授权临时启用受限 `agentPreset` 后另冻一轮独立记录，不覆盖本轮原始数据。

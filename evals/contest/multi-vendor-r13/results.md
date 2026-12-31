@@ -1,6 +1,6 @@
 # SchFirm R1.3 冻结 16 文件核心 · 跨厂商公开三题复测（通义 Qwen 与智谱 GLM）
 
-2026-12-25 · 候选：R1.3 冻结 16 文件核心包（`schfirm-core-0.1.0.zip` `f8070903...`、`schfirm-skill-0.1.0.zip` `156002bf...`）· [预登记输入清单](inputs.json) · [12 场脱敏审计与动作哈希](qwen-glm-audit.json) · [跨厂商兼容矩阵](../../COMPATIBILITY.md)
+2026-12-25 · 候选：R1.3 冻结 16 文件核心包（`schfirm-core-0.1.0.zip` `f8070903...`、`schfirm-skill-0.1.0.zip` `156002bf...`）· [预登记输入清单](inputs.json) · [12 场脱敏审计与动作哈希](qwen-glm-audit.json) · [跨厂商兼容矩阵](../../../COMPATIBILITY.md)
 
 **核心结论**：在同一宿主（`DeepSeek Harness 0.3.0.0` 默认桌面预设，未修改用户全局 `cordis.patch.yml`）、同一冻结 `schfirm 0.1.0` wheel CLI 与同一批公开六题材料（零私有归档、每场独立单目录、零兄弟目录）下，分别对 **通义（`aly/qwen4-max`）** 与 **智谱（`aly/glm-5.4`）** 串行执行 `PUB-1-A/B`、`PUB-2-A/B`、`PUB-3-A/B` 共 12 场独立首答实测（另先做 3 模型连通性探针，`aly/MiniMax/MiniMax-M4` 返回 `INVALID_REQUEST` 已单列排除）：
 

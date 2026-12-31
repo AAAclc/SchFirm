@@ -1,6 +1,6 @@
 # SchFirm R1.3 独立便携包（`schfirm-skill-0.1.0.zip`）跨三厂商 IOC 闭环实测
 
-2026-12-25 · 受测包：`schfirm-skill-0.1.0.zip`（18 项，SHA-256 `156002bf2bce50ff293c23bd8d968b390be89cc049a7f1ad3f0a6c1574b0a21c`，**零 `schfirm` CLI、零 `uv`、零 CubeMX、零私有归档**）· [预登记清单](inputs.json) · [6 场脱敏审计与动作哈希](portable-ioc-audit.json) · [跨厂商兼容矩阵](../../COMPATIBILITY.md)
+2026-12-25 · 受测包：`schfirm-skill-0.1.0.zip`（18 项，SHA-256 `156002bf2bce50ff293c23bd8d968b390be89cc049a7f1ad3f0a6c1574b0a21c`，**零 `schfirm` CLI、零 `uv`、零 CubeMX、零私有归档**）· [预登记清单](inputs.json) · [6 场脱敏审计与动作哈希](portable-ioc-audit.json) · [跨厂商兼容矩阵](../../../COMPATIBILITY.md)
 
 **核心结论**：本批次专门验证 `README.md` 新增的“换电脑先试这一题（无 `schfirm` CLI、无 CubeMX、仅解压独立 Skill ZIP + Python 3.11+）”与 V02/C06 冲突阻断能力。在 `DeepSeek Harness 0.3.0.0` 默认桌面预设（每场独立单目录、未安装 `schfirm` CLI）下，对 **DeepSeek（`aly/deepseek-v4.1-flash-1214`）**、**通义（`aly/qwen4-max`）**、**智谱（`aly/glm-5.4`）** 三厂商各跑 2 项任务，共 6 场（另探测 `st/sensenova-6.8-flash-lite` 返回 `Model unavailable`）：
 
